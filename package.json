@@ -6,7 +6,7 @@
   "scripts": {
     "test": "node --test tests/*.test.js",
     "test:rules": "firebase emulators:exec --only firestore --project demo-hecagus-audit \"node --test tests/rules/*.test.js\"",
-    "build:preview": "bash scripts/build-ocr.sh && node scripts/build-preview.mjs",
+    "build:preview": "bash scripts/build-ocr.sh && node scripts/preview-os.mjs",
     "test:browser": "node tests/browser/os-preview.mjs"
   },
   "engines": {

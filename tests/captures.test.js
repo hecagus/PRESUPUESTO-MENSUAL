@@ -85,8 +85,10 @@ test('misma operación semántica de dos imágenes se resuelve como captura y li
  const {mergeStates}=await import('../js/26_sync_merge.js');const base=structuredClone(Data.getState());
  const first=await submit(make('earning'),1);const local=structuredClone(Data.getState());
  Data.restaurar(JSON.stringify(base));const second=await submit(make('earning'),2);const remote=structuredClone(Data.getState());
+ // Reproduce distinct freshness stamps; they still require independent resolution.
+ local.financialPlan.freshness.lastConfirmedAt='2026-12-31T00:00:00.000Z';remote.financialPlan.freshness.lastConfirmedAt='2026-12-31T00:00:00.001Z';
  assert.equal(first.id,second.id);const unresolved=mergeStates(local,remote,base);const conflict=unresolved.conflicts.find(x=>x.kind==='capture_operation');assert.ok(conflict);
- const result=mergeStates(local,remote,base,{[conflict.path]:'remote'});assert.equal(result.conflicts.length,0);
+ const result=mergeStates(local,remote,base,{[conflict.path]:'remote','/financialPlan/freshness/lastConfirmedAt':'remote'});assert.equal(result.conflicts.length,0);
  assert.equal(result.state.captureRegistry[0].imageHash,hash(2));assert.equal(result.state.movimientos.length,1);
  Data.restaurar(JSON.stringify(result.state));C.undoCapture(second.id);assert.equal(R.accountLedgerBalance(Data.getState(),'bank'),0);
 });

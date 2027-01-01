@@ -13,6 +13,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -26,6 +27,10 @@ jobs:
           npm run build:preview
           npm ci --prefix android-preview
           node android-preview/build-web.mjs
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: platform-tools
+          log-accepted-android-sdk-licenses: false
       - name: SDK Android 36
         run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
       - name: Generar APK de prueba sin credenciales
@@ -37,9 +42,16 @@ jobs:
           cd android
           chmod +x gradlew
           ./gradlew assembleDebug --stacktrace
+      - name: Verificar firma y hash de APK
+        run: |
+          APK=android-preview/android/app/build/outputs/apk/debug/app-debug.apk
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs "$APK"
+          sha256sum "$APK" | tee android-preview/android/app/build/outputs/apk/debug/SHA256SUMS
       - uses: actions/upload-artifact@v4
         with:
           name: HecAgus-OS-Preview-debug
-          path: android-preview/android/app/build/outputs/apk/debug/app-debug.apk
+          path: |
+            android-preview/android/app/build/outputs/apk/debug/app-debug.apk
+            android-preview/android/app/build/outputs/apk/debug/SHA256SUMS
           retention-days: 7
           if-no-files-found: error

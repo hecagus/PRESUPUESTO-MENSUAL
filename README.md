@@ -166,7 +166,7 @@ Ver [matriz de entrega](docs/hecagus-os-candidate.md), [avisos](docs/rumbo-notif
 
 ```bash
 npm ci
-npm run build:preview  # sólo dist-preview/, Firebase deshabilitado y sin identificadores
+npm run build:preview  # sólo .preview-os/site/, Firebase deshabilitado y sin identificadores
 npm test
 npm run test:rules     # exclusivamente emulador demo-
 npx playwright install chromium

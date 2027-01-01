@@ -2,7 +2,7 @@ import { cp, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { build } from 'esbuild';
-const here=path.dirname(fileURLToPath(import.meta.url)),source=path.join(here,'..','dist-preview'),out=path.join(here,'www');
+const here=path.dirname(fileURLToPath(import.meta.url)),source=path.join(here,'..','.preview-os','site'),out=path.join(here,'www');
 const firebase=await readFile(path.join(source,'js/firebase-config.js'),'utf8');
 if(!/enabled\s*:\s*false/.test(firebase)||!/config\s*:\s*(?:Object\.freeze\()?\{\s*\}/.test(firebase))throw Error('Preview no tiene Firebase deshabilitado');
 await rm(out,{recursive:true,force:true});

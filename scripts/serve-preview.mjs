@@ -2,7 +2,7 @@ import http from 'node:http';
 import { readFile,stat } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-const root=fileURLToPath(new URL('../dist-preview/',import.meta.url)),port=Number(process.env.PORT||8769);
+const root=fileURLToPath(new URL('../.preview-os/site/',import.meta.url)),port=Number(process.env.PORT||8769);
 const types={'.js':'application/javascript; charset=utf-8','.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8','.webmanifest':'application/manifest+json; charset=utf-8','.png':'image/png','.gz':'application/octet-stream','.txt':'text/plain'};
 const csp="default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; worker-src 'self' blob:; connect-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'";
 http.createServer(async(req,res)=>{
