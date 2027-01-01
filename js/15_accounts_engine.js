@@ -97,6 +97,73 @@ export function transferBetweenAccounts({fromAccountId,toAccountId,amount,note='
   state.movimientos.push(movement);saveData();return movement;
 }
 
+export function isEditableUniversalMovement(m){
+  if(!m||!['ingreso','gasto'].includes(m.tipo))return false;
+  if(m.categoria==='Sistema'||m.movementKind==='reconciliation'||m.goalTransfer||m.legacySavingsTransfer)return false;
+  if(m.debtId||m.operatingObligationId||m.commitmentId||m.householdExpectedAmount||m.householdSettled)return false;
+  return true;
+}
+
+export function editUniversalMovement(movementId,patch={}){
+  ensureAccountsEngine();
+  const state=getState(),m=(state.movimientos||[]).find(x=>x.id===movementId);
+  if(!m)throw new Error('MOVIMIENTO_NO_ENCONTRADO');
+  if(!isEditableUniversalMovement(m))throw new Error('MOVIMIENTO_NO_EDITABLE');
+  if(m.voided)throw new Error('MOVIMIENTO_ANULADO');
+  const nextDesc=patch.description!==undefined?text(patch.description):m.desc;
+  const nextAmount=patch.amount!==undefined?positive(patch.amount):safeFloat(m.monto);
+  const nextAccountId=patch.accountId!==undefined?patch.accountId:m.accountId;
+  const account=state.accounts.find(a=>a.id===nextAccountId&&a.ownership!=='third_party'&&a.active!==false);
+  if(!account)throw new Error('CUENTA_NO_ENCONTRADA');
+  const nextSourceId=patch.sourceId!==undefined?(patch.sourceId||null):(m.sourceId||null);
+  if(nextSourceId&&!(state.workSources||[]).some(s=>s.id===nextSourceId))throw new Error('FUENTE_NO_ENCONTRADA');
+  const nextHouseholdId=patch.householdExpenseId!==undefined?(patch.householdExpenseId||null):(m.householdExpenseId||null);
+  let householdItem=null;
+  if(nextHouseholdId){
+    if(m.tipo!=='gasto')throw new Error('GASTO_HOGAR_NO_ENCONTRADO');
+    householdItem=(state.financialPlan?.householdExpenses||[]).find(x=>x.id===nextHouseholdId&&x.active!==false)||null;
+    if(!householdItem||householdItem.priority==='obligatory')throw new Error('GASTO_HOGAR_NO_ENCONTRADO');
+  }
+  const nextCategory=patch.category!==undefined?String(patch.category||householdItem?.category||'Otros'):m.categoria;
+  const at=new Date().toISOString();
+  m.auditLog=Array.isArray(m.auditLog)?m.auditLog:[];
+  m.auditLog.push({
+    action:'edit',at,
+    before:{desc:m.desc,monto:safeFloat(m.monto),accountId:m.accountId||null,categoria:m.categoria||null,sourceId:m.sourceId||null,householdExpenseId:m.householdExpenseId||null}
+  });
+  m.desc=nextDesc;m.monto=nextAmount;m.accountId=nextAccountId;m.categoria=nextCategory;
+  m.sourceId=nextSourceId;m.fuente=nextSourceId||'personal';
+  if(nextHouseholdId)m.householdExpenseId=nextHouseholdId;else delete m.householdExpenseId;
+  m.editedAt=at;
+  sanearDatos();return m;
+}
+
+export function voidUniversalMovement(movementId,{reason=''}={}){
+  ensureAccountsEngine();
+  const state=getState(),m=(state.movimientos||[]).find(x=>x.id===movementId);
+  if(!m)throw new Error('MOVIMIENTO_NO_ENCONTRADO');
+  if(!isEditableUniversalMovement(m))throw new Error('MOVIMIENTO_NO_EDITABLE');
+  if(m.voided)throw new Error('MOVIMIENTO_YA_ANULADO');
+  const at=new Date().toISOString(),cleanReason=String(reason||'').trim();
+  m.auditLog=Array.isArray(m.auditLog)?m.auditLog:[];
+  m.auditLog.push({action:'void',at,reason:cleanReason});
+  m.voided=true;m.voidedAt=at;m.voidReason=cleanReason;m.affectsPersonal=false;
+  sanearDatos();return m;
+}
+
+export function restoreVoidedMovement(movementId){
+  ensureAccountsEngine();
+  const state=getState(),m=(state.movimientos||[]).find(x=>x.id===movementId);
+  if(!m)throw new Error('MOVIMIENTO_NO_ENCONTRADO');
+  if(!isEditableUniversalMovement(m))throw new Error('MOVIMIENTO_NO_EDITABLE');
+  if(!m.voided)throw new Error('MOVIMIENTO_NO_ANULADO');
+  const at=new Date().toISOString();
+  m.auditLog=Array.isArray(m.auditLog)?m.auditLog:[];
+  m.auditLog.push({action:'restore',at});
+  m.voided=false;m.affectsPersonal=true;delete m.voidedAt;delete m.voidReason;
+  sanearDatos();return m;
+}
+
 export function recentFinancialMovements(limit=30){
   ensureAccountsEngine();const state=getState();
   return [...(state.movimientos||[])].sort((a,b)=>new Date(b.fecha)-new Date(a.fecha)).slice(0,limit).map(m=>({

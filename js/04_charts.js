@@ -2,11 +2,12 @@
 import { safeFloat, periodIdFor, CATEGORIAS_BASE } from './01_consts_utils.js';
 import { personalCash, reservedSavings, isPersonalMovement, inObservedPeriod, sourceObservedTotals, fuelFundTotals } from './domain/financial-rules.js';
 
+export const MIN_HOURLY_RATE_HOURS=0.25;
 const horasTurno=t=>Number.isFinite(t.duracionHoras)?t.duracionHoras:Math.max(0,(safeFloat(t.fin)-safeFloat(t.inicio))/3600000);
 const sourceOf=(store,item)=>store.workSources?.find(s=>s.id===(item?.sourceId||item?.fuente))||null;
 
 export function metricasFuente(store,sourceId,{days=7,now=new Date()}={}){
-  const source=store.workSources?.find(s=>s.id===sourceId);if(!source)return{source:null,turnos:0,ingresos:0,horas:0,km:0,combustible:0,neto:0,dias:0,ingresoHora:0,ingresoKm:0};
+  const source=store.workSources?.find(s=>s.id===sourceId);if(!source)return{source:null,turnos:0,ingresos:0,horas:0,km:0,combustible:0,neto:0,dias:0,ingresoHora:0,netoHora:0,hourlyValid:false,ingresoKm:0};
   const limit=new Date(now);limit.setDate(limit.getDate()-days);limit.setHours(0,0,0,0);
   const turnos=(store.turnos||[]).filter(t=>t.sourceId===sourceId&&inObservedPeriod(t.fecha,limit,now));
   const movimientos=(store.movimientos||[]).filter(m=>m.sourceId===sourceId&&m.tipo==='ingreso'&&m.categoria!=='Sistema'&&inObservedPeriod(m.fecha,limit,now)&&isPersonalMovement(store,m));
@@ -16,7 +17,8 @@ export function metricasFuente(store,sourceId,{days=7,now=new Date()}={}){
   const combustible=(store.cargasCombustible||[]).filter(c=>c.sourceId===sourceId&&c.pagador!=='empresa'&&inObservedPeriod(c.fecha,limit,now)).reduce((a,c)=>a+safeFloat(c.costo),0);
   const dias=new Set(turnos.map(t=>new Date(t.fecha).toDateString())).size;
   const costs=sourceObservedTotals(store,sourceId,limit,now).costs,neto=ingresos-costs;
-  return {source,turnos:turnos.length,ingresos,horas,km,combustible,costosOperativos:costs,neto,dias,ingresoHora:horas>0?ingresos/horas:0,netoHora:horas>0?neto/horas:0,ingresoKm:km>0?ingresos/km:0,ingresoDiario:dias>0?ingresos/dias:0};
+  const hourlyValid=horas>=MIN_HOURLY_RATE_HOURS;
+  return {source,turnos:turnos.length,ingresos,horas,km,combustible,costosOperativos:costs,neto,dias,hourlyValid,ingresoHora:hourlyValid?ingresos/horas:0,netoHora:hourlyValid?neto/horas:0,ingresoKm:km>0?ingresos/km:0,ingresoDiario:dias>0?ingresos/dias:0};
 }
 
 export function resumenPeriodoFuente(store,sourceId,fecha=new Date()){

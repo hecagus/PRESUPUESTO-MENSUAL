@@ -26,7 +26,28 @@ export function renderIndex(){
     const m=metricasFuente(s,src.id,{days:7}),value=src.kind==='business'?resumenNegocio(s).ingresos:m.ingresos;return `<section class="card"><strong>${sourceIcon(src)} ${src.name}</strong><small style="display:block;color:var(--text-sec);margin:4px 0">${sourceKind(src)} · ${compensationLabel(src)}</small><div style="font-size:1.15rem;font-weight:800">${fmtMoney(value)}</div><small>${m.horas>0?`${m.horas.toFixed(1)} h · ${m.km.toFixed(0)} km`:src.kind==='business'?'Ventas registradas':'Sin actividad reciente'}</small></section>`;
   }).join(''):'<section class="card"><strong>Agrega una fuente de ingreso</strong><p style="font-size:.85rem;color:var(--text-sec);margin-top:5px">La app se adapta cuando le dices cómo trabajas.</p><a href="onboarding.html?edit=1" class="btn btn-primary" style="display:block;text-align:center;text-decoration:none;margin-top:10px">Configurar</a></section>';
 
-  const today=$('todayActivityZone');if(today){const now=new Date().toDateString(),turns=(s.turnos||[]).filter(t=>new Date(t.fecha).toDateString()===now);today.innerHTML=turns.length?turns.map(t=>{const src=(s.workSources||[]).find(x=>x.id===t.sourceId);return `<li><span>${sourceIcon(src)} ${src?.name||'Actividad'}</span><strong>${safeFloat(t.duracionHoras).toFixed(1)} h${safeFloat(t.kmRecorrido)>0?` · ${safeFloat(t.kmRecorrido).toFixed(0)} km`:''}${t.ganancia!==null&&t.ganancia!==undefined?` · ${fmtMoney(t.ganancia)}`:''}</strong></li>`;}).join(''):'<li><span>Sin actividad registrada hoy</span><strong>—</strong></li>';}
+  const today=$('todayActivityZone');if(today){
+    const now=new Date().toDateString(),turns=(s.turnos||[]).filter(t=>new Date(t.fecha).toDateString()===now);
+    const turnKeys=new Set(turns.filter(t=>t.ganancia!==null&&t.ganancia!==undefined).map(t=>`${t.fecha}|${t.sourceId||''}`));
+    const items=[];
+    for(const t of turns){
+      const src=(s.workSources||[]).find(x=>x.id===t.sourceId);
+      items.push({at:new Date(t.fecha).getTime(),html:`<li><span>${sourceIcon(src)} ${src?.name||'Actividad'}</span><strong>${safeFloat(t.duracionHoras).toFixed(1)} h${safeFloat(t.kmRecorrido)>0?` · ${safeFloat(t.kmRecorrido).toFixed(0)} km`:''}${t.ganancia!==null&&t.ganancia!==undefined?` · ${fmtMoney(t.ganancia)}`:''}</strong></li>`});
+    }
+    for(const m of s.movimientos||[]){
+      if(m.voided||m.categoria==='Sistema'||m.movementKind==='reconciliation'||m.goalTransfer||m.legacySavingsTransfer)continue;
+      if(new Date(m.fecha).toDateString()!==now)continue;
+      if(m.tipo==='ingreso'&&turnKeys.has(`${m.fecha}|${m.sourceId||''}`))continue;
+      const icon=m.tipo==='transferencia'?'⇄':m.tipo==='ingreso'?'💵':'💸';
+      const val=m.tipo==='transferencia'?`⇄ ${fmtMoney(m.monto)}`:`${m.tipo==='ingreso'?'+':'-'}${fmtMoney(m.monto)}`;
+      items.push({at:new Date(m.fecha).getTime(),html:`<li><span>${icon} ${m.desc||'Movimiento'}</span><strong>${val}</strong></li>`});
+    }
+    for(const c of (s.cargasCombustible||[]).filter(x=>x.pagador==='empresa'&&new Date(x.fecha).toDateString()===now)){
+      items.push({at:new Date(c.fecha).getTime(),html:`<li><span>⛽ Combustible empresa</span><strong>${safeFloat(c.litros).toFixed(1)} L · ${fmtMoney(c.costo)}</strong></li>`});
+    }
+    items.sort((a,b)=>b.at-a.at);
+    today.innerHTML=items.length?items.slice(0,8).map(x=>x.html).join(''):'<li><span>Sin actividad registrada hoy</span><strong>—</strong></li>';
+  }
 
   const alerts=$('panelAlerts');if(alerts){const debt=(s.deudas||[]).filter(d=>safeFloat(d.saldo)>0).reduce((a,d)=>a+safeFloat(d.saldo),0),active=s.activeActivity?(s.workSources||[]).find(x=>x.id===s.activeActivity.sourceId):null,items=[];if(active)items.push(`🟢 Actividad en curso: <strong>${active.name}</strong>`);if(debt>0)items.push(`💳 Deuda pendiente total: <strong>${fmtMoney(debt)}</strong>`);if(!items.length)items.push('✅ Sin alertas importantes por ahora.');alerts.innerHTML=items.map(x=>`<div style="padding:5px 0">${x}</div>`).join('');}
 }
