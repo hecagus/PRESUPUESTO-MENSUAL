@@ -4,11 +4,55 @@ import { getState, getCapabilities, saldoFondoFuente, costoProducto } from './02
 import { metricasFuente, resumenPeriodoFuente, resumenGlobal, resumenNegocio } from './04_charts.js';
 
 export const Modal={
-  show(title,fields,onConfirm){
+  show(title,fields,onConfirm,{confirmLabel='Guardar',description=''}={}){
     const modal=$('appModal'),body=$('modalBody'),titleEl=$('modalTitle'),ok=$('modalConfirm'),cancel=$('modalCancel');if(!modal||!body||!titleEl||!ok||!cancel)return;
-    titleEl.textContent=title;body.replaceChildren();
-    for(const f of fields){const wrap=document.createElement('div'),label=document.createElement('label');label.textContent=f.label;label.style.cssText='display:block;font-size:.8rem;color:#666;margin-top:7px';const input=document.createElement(f.type==='select'?'select':'input');input.className='input-control';input.dataset.k=f.key;if(f.type==='select')(f.options||[]).forEach(o=>input.add(new Option(o.txt??o.text??o.val??o.value,o.val??o.value??'')));else{input.type=f.type||'text';if(f.placeholder)input.placeholder=f.placeholder;}if(f.value!==undefined)input.value=f.value;wrap.append(label,input);body.append(wrap);}
-    ok.onclick=()=>{const values={};body.querySelectorAll('.input-control').forEach(el=>values[el.dataset.k]=el.value);if(onConfirm(values)!==false)modal.style.display='none';};cancel.onclick=()=>{modal.style.display='none';};modal.style.display='flex';
+    const opener=document.activeElement;
+    modal.setAttribute('role','dialog');modal.setAttribute('aria-modal','true');modal.setAttribute('aria-labelledby','modalTitle');
+    titleEl.textContent=title;ok.textContent=confirmLabel;body.replaceChildren();
+    if(description){const p=document.createElement('p');p.style.cssText='font-size:.88rem;color:var(--text-sec);margin:0 0 10px';p.textContent=description;body.append(p);}
+    let firstInput=null;
+    for(const f of fields){
+      const wrap=document.createElement('div'),label=document.createElement('label'),fieldId=`modalField-${String(f.key||'field').replace(/[^a-zA-Z0-9_-]/g,'')}`;
+      label.textContent=f.label;label.htmlFor=fieldId;label.style.cssText='display:block;font-size:.8rem;color:#666;margin-top:7px';
+      const input=document.createElement(f.type==='select'?'select':'input');
+      input.id=fieldId;input.className='input-control';input.dataset.k=f.key;
+      if(f.type==='select')(f.options||[]).forEach(o=>input.add(new Option(o.txt??o.text??o.val??o.value,o.val??o.value??'')));
+      else{
+        input.type=f.type||'text';
+        if(f.placeholder)input.placeholder=f.placeholder;
+        if(input.type==='number'){input.inputMode='decimal';input.step=f.step??'any';}
+        if(f.min!==undefined)input.min=String(f.min);
+        if(f.max!==undefined)input.max=String(f.max);
+        if(f.required)input.required=true;
+      }
+      if(f.value!==undefined)input.value=f.value;
+      if(!firstInput)firstInput=input;
+      wrap.append(label,input);body.append(wrap);
+    }
+    const errEl=document.createElement('p');errEl.id='modalError';errEl.className='quick-entry-error';errEl.setAttribute('role','alert');errEl.style.marginTop='10px';
+    body.append(errEl);
+    const close=()=>{
+      modal.style.display='none';
+      ok.textContent='Guardar';
+      document.removeEventListener('keydown',onKeyDown);
+      if(opener&&typeof opener.focus==='function')opener.focus();
+    };
+    const onKeyDown=e=>{if(e.key==='Escape'){e.preventDefault();close();}};
+    document.addEventListener('keydown',onKeyDown);
+    ok.onclick=()=>{
+      errEl.textContent='';
+      const values={};body.querySelectorAll('.input-control').forEach(el=>values[el.dataset.k]=el.value);
+      const result=onConfirm(values);
+      if(typeof result==='string'&&result){errEl.textContent=result;return;}
+      if(result===false)return;
+      close();
+    };
+    cancel.onclick=close;
+    modal.style.display='flex';
+    (firstInput||ok).focus?.();
+  },
+  confirm(title,message,onConfirm,{confirmLabel='Confirmar'}={}){
+    this.show(title,[],()=>onConfirm(),{confirmLabel,description:message});
   }
 };
 

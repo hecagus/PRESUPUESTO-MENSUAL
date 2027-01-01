@@ -47,7 +47,7 @@ const ERROR_MESSAGES={
   PAGOS_OPERATIVOS_CAMBIARON:'Los pagos cambiaron mientras revisabas la corrección. Vuelve a abrirla para comprobar las fechas y el total.',
   KM_MENOR:'⛔ El kilometraje no puede ser menor al anterior.',KM_INVALIDO:'Ingresa un kilometraje válido mayor a 0.',SALDO_INVALIDO:'El saldo inicial no puede ser negativo.',MONTO_INVALIDO:'Ingresa un monto mayor a 0.',
   LITROS_INVALIDOS:'Ingresa una cantidad de litros mayor a 0.',GANANCIA_INVALIDA:'La ganancia no puede ser negativa.',DESCRIPCION_INVALIDA:'Escribe una descripción.',NOMBRE_INVALIDO:'Escribe un nombre válido.',TOTAL_INVALIDO:'El total de la deuda debe ser mayor a 0.',
-  CUOTA_INVALIDA:'La cuota debe ser mayor a 0.',CUOTA_MAYOR_TOTAL:'La cuota no puede ser mayor al total de la deuda.',TURNO_NO_ACTIVO:'No hay una actividad activa para finalizar.',TURNO_YA_ACTIVO:'Ya hay una actividad en curso.',FUENTE_NO_ENCONTRADA:'No se encontró esa fuente de ingreso.',ORIGEN_COMBUSTIBLE_REQUERIDO:'Selecciona de dónde se pagó el combustible.',
+  CUOTA_INVALIDA:'La cuota debe ser mayor a 0.',CUOTA_MAYOR_TOTAL:'La cuota no puede ser mayor al total de la deuda.',DIA_PAGO_INVALIDO:'El día de pago debe estar dentro del rango válido (1–7 semanal, 1–31 mensual).',TURNO_NO_ACTIVO:'No hay una actividad activa para finalizar.',TURNO_YA_ACTIVO:'Ya hay una actividad en curso.',FUENTE_NO_ENCONTRADA:'No se encontró esa fuente de ingreso.',ORIGEN_COMBUSTIBLE_REQUERIDO:'Selecciona de dónde se pagó el combustible.',
   CUENTA_COMBUSTIBLE_REQUERIDA:'Selecciona con qué pagaste el combustible.',
   FONDO_NO_APLICA:'Esa fuente no usa fondos de empresa.',BACKUP_INVALIDO:'El respaldo no es un JSON válido de esta aplicación.',COBRO_DUPLICADO:'Ya existe un cobro registrado para este periodo.',RECETA_INVALIDA:'Selecciona un ingrediente válido.',
   COBRO_NO_ENCONTRADO:'No se encontró el cobro.',COBRO_CAMBIO:'El cobro cambió mientras lo revisabas. Vuelve a abrir la corrección.',
@@ -57,7 +57,8 @@ const ERROR_MESSAGES={
 };
 
 const emitChange=()=>document.dispatchEvent(new CustomEvent('budget:data-changed'));
-const safe=fn=>{try{fn();runAutomationEngine();refresh();emitChange();}catch(e){console.error(e);alert(ERROR_MESSAGES[e.message]||'No se pudo completar la operación.');}};
+const modalOpen=()=>Boolean($('appModal')&&$('appModal').style.display==='flex');
+const safe=fn=>{try{fn();runAutomationEngine();refresh();emitChange();return true;}catch(e){console.error(e);const msg=ERROR_MESSAGES[e.message]||'No se pudo completar la operación.';if(modalOpen())return msg;alert(msg);return false;}};
 const sourceUsable=s=>s.active!==false&&s.status!=='paused'&&s.status!=='ended';
 
 function finishActive(){
@@ -66,7 +67,7 @@ function finishActive(){
   if(!fields.length){
     const elapsedMin=Math.max(1,Math.round(Math.max(0,Date.now()-(Number(active.inicio)||0))/60000));
     const elapsedLabel=elapsedMin>=60?`${Math.floor(elapsedMin/60)} h ${elapsedMin%60} min`:`${elapsedMin} min`;
-    if(confirm(`¿Finalizar jornada de ${source.name} (${elapsedLabel})?`))safe(()=>Data.finalizarActividad({}));
+    Modal.confirm(`Finalizar · ${source.name}`,`¿Finalizar jornada de ${source.name} (${elapsedLabel})?`,()=>safe(()=>Data.finalizarActividad({})),{confirmLabel:'Finalizar jornada'});
     return;
   }
   Modal.show(`Finalizar · ${source.name}`,fields,d=>safe(()=>Data.finalizarActividad({kmFinal:d.k,income:d.g})));
@@ -90,11 +91,18 @@ function initAdminEvents(){
   $('btnFuel')?.addEventListener('click',fuelModal);$('btnCompanyFund')?.addEventListener('click',companyFundModal);
   $('btnGastoHogar')?.addEventListener('click',()=>{location.href='home.html';});
   initOperatingCostEvents(safe);
-  $('btnDeudaNueva')?.addEventListener('click',()=>Modal.show('Nueva deuda',[{label:'Nombre',key:'d'},{label:'Total',key:'t',type:'number'},{label:'Cuota',key:'c',type:'number'},{label:'Plan de pago',key:'f',type:'select',options:['Unico','Semanal','Quincenal','Mensual'].map(x=>({val:x,txt:x==='Unico'?'Una sola vez':x}))},{label:'Día de pago / vencimiento',key:'dp',type:'number',value:1}],d=>safe(()=>Data.nuevaDeuda(d.d,d.t,d.c,d.f,d.dp))));
-  $('btnAbonoCuota')?.addEventListener('click',()=>{const id=$('abonoDeudaSelect')?.value;if(!id)return alert('Selecciona una deuda.');if(confirm('¿Confirmar abono?')){const operationId=uuid();safe(()=>Data.abonarDeuda(id,Date.now(),{operationId}));}});
+  $('btnDeudaNueva')?.addEventListener('click',()=>Modal.show('Nueva deuda',[{label:'Nombre',key:'d',required:true},{label:'Total',key:'t',type:'number',min:0.01,required:true},{label:'Cuota',key:'c',type:'number',min:0.01,required:true},{label:'Plan de pago',key:'f',type:'select',options:['Unico','Semanal','Quincenal','Mensual'].map(x=>({val:x,txt:x==='Unico'?'Una sola vez':x}))},{label:'Día de pago / vencimiento',key:'dp',type:'number',min:1,max:31,step:1,value:1}],d=>safe(()=>Data.nuevaDeuda(d.d,d.t,d.c,d.f,d.dp))));
+  $('btnAbonoCuota')?.addEventListener('click',()=>{
+    const id=$('abonoDeudaSelect')?.value;
+    if(!id){Modal.confirm('Selecciona una deuda','Elige primero una deuda de la lista antes de registrar un abono.',()=>true,{confirmLabel:'Entendido'});return;}
+    const debt=(Data.getState().deudas||[]).find(x=>x.id===id);
+    const amount=debt?Math.min(Number(debt.montoCuota)||0,Number(debt.saldo)||0):0;
+    const operationId=uuid();
+    Modal.confirm('Confirmar abono',`¿Registrar abono de $${amount.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2})} para ${debt?.desc||'esta deuda'}?`,()=>safe(()=>Data.abonarDeuda(id,Date.now(),{operationId})),{confirmLabel:'Registrar abono'});
+  });
   $('btnConfigKM')?.addEventListener('click',()=>{if(Data.getState().parametros.kmInicialConfigurado)return alert('El kilometraje ya se gestiona con tus actividades.');Modal.show('Configurar kilometraje',[{label:'KM actuales',key:'k',type:'number'}],d=>safe(()=>Data.configurarKM(d.k)));});
   $('btnExportJSON')?.addEventListener('click',async()=>{const json=JSON.stringify(Data.getState(),null,2);try{await navigator.clipboard.writeText(json);alert('Respaldo copiado.');}catch{const blob=new Blob([json],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=`hecagus-finance-${new Date().toISOString().slice(0,10)}.json`;a.click();URL.revokeObjectURL(url);alert('Respaldo descargado.');}});
-  $('btnRestoreBackup')?.addEventListener('click',()=>Modal.show('Restaurar respaldo',[{label:'JSON',key:'j'}],d=>{if(!confirm('Esto reemplazará los datos actuales. ¿Continuar?'))return;safe(()=>Data.restaurar(d.j));}));
+  $('btnRestoreBackup')?.addEventListener('click',()=>Modal.show('Restaurar respaldo',[{label:'JSON',key:'j'}],d=>safe(()=>Data.restaurar(d.j)),{confirmLabel:'Restaurar respaldo',description:'Esto reemplazará los datos actuales con el respaldo pegado.'}));
 }
 
 function initGlobalEvents(){

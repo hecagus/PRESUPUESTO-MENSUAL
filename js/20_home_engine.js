@@ -20,8 +20,9 @@ export const HOME_CATEGORIES=Object.freeze([
 ]);
 
 const clamp=(n,min,max)=>Math.min(max,Math.max(min,n));
+const MAX_MONEY=1e8;
 const text=v=>{const s=String(v??'').trim();if(!s)throw new Error('NOMBRE_INVALIDO');return s;};
-const positive=v=>{const n=safeFloat(v);if(!(n>0))throw new Error('MONTO_INVALIDO');return n;};
+const positive=v=>{const n=safeFloat(v);if(!(n>0)||n>MAX_MONEY)throw new Error('MONTO_INVALIDO');return n;};
 const monthKey=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}`;
 const isoDay=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
 const lastDay=(y,m)=>new Date(y,m+1,0).getDate();
@@ -285,7 +286,10 @@ export function recordHouseholdExpense(id,amount=null,fecha=Date.now(),options={
   const period=options.period||(item.priority==='obligatory'?paymentPeriod(item,d):occurrenceKey(item,d));
   const status=occurrenceBalance(state,item,period,d),m=amount===null||amount===''?positive(item.priority==='obligatory'?status.remaining:item.amount):positive(amount);
   if(item.priority==='obligatory'&&paidOccurrence(state,item,period))throw new Error('GASTO_HOGAR_YA_PAGADO');
-  state.movimientos.push({id:options.operationId?`payment-${encodeURIComponent(options.operationId)}`:uuid(),...(options.operationId?{operationId:options.operationId}:{}),fecha:d.toISOString(),tipo:'gasto',desc:item.name,monto:m,categoria:item.category,accountId:PERSONAL_ACCOUNT_ID,affectsPersonal:true,householdExpenseId:item.id,householdPeriod:period,...(item.priority==='obligatory'?{householdExpectedAmount:status.target,...(options.settled===true?{householdSettled:true}:{})}:{})});
+  const targetAccountId=options.accountId||PERSONAL_ACCOUNT_ID;
+  const account=(state.accounts||[]).find(a=>a.id===targetAccountId&&a.ownership!=='third_party'&&a.active!==false);
+  if(options.accountId&&!account)throw new Error('CUENTA_NO_ENCONTRADA');
+  state.movimientos.push({id:options.operationId?`payment-${encodeURIComponent(options.operationId)}`:uuid(),...(options.operationId?{operationId:options.operationId}:{}),fecha:d.toISOString(),tipo:'gasto',desc:item.name,monto:m,categoria:item.category,accountId:account?account.id:PERSONAL_ACCOUNT_ID,affectsPersonal:true,householdExpenseId:item.id,householdPeriod:period,...(item.priority==='obligatory'?{householdExpectedAmount:status.target,...(options.settled===true?{householdSettled:true}:{})}:{})});
   if(item.frequency==='one_time'&&(item.priority!=='obligatory'||paidOccurrence(state,item,period)))item.active=false;
   saveData();return item;
 }

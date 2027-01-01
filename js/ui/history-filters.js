@@ -150,6 +150,44 @@ function openEditMovementDialog(movementId, onChanged) {
   amount.input.focus();
 }
 
+function openVoidMovementDialog(movementId, onChanged) {
+  const state = getState(), m = (state.movimientos || []).find(x => x.id === movementId);
+  if (!m || !isEditableUniversalMovement(m) || m.voided) return;
+  const dialog = el('dialog', 'quick-entry-dialog');
+  dialog.setAttribute('aria-label', 'Anular movimiento');
+  const form = el('form', 'quick-entry-form');
+  const heading = el('h2', '', 'Anular movimiento');
+  const help = el('p', 'quick-entry-help', `Se conservará «${m.desc || 'Movimiento'}» (${fmtMoney(m.monto)}) en el Historial como anulado y se revertirá su efecto en saldos y presupuestos. Podrás deshacer la anulación cuando quieras.`);
+  const reasonLabel = el('label', 'quick-entry-label', 'Motivo (opcional)');
+  const reasonInput = el('input', 'input-control');
+  reasonInput.id = 'voidMoveReason'; reasonInput.type = 'text'; reasonInput.maxLength = 120; reasonInput.placeholder = 'Ej. Error de captura o duplicado';
+  reasonLabel.append(reasonInput);
+  const error = el('p', 'quick-entry-error'); error.setAttribute('role', 'alert');
+  const actions = el('div', 'quick-entry-actions');
+  const cancel = el('button', 'btn btn-outline', 'Cancelar'); cancel.type = 'button';
+  const confirmBtn = el('button', 'btn btn-danger', 'Anular movimiento'); confirmBtn.type = 'submit';
+  actions.append(cancel, confirmBtn);
+  form.append(heading, help, reasonLabel, error, actions);
+  dialog.append(form); document.body.append(dialog);
+  const close = () => { if (dialog.open && typeof dialog.close === 'function') dialog.close(); else dialog.remove(); };
+  dialog.addEventListener('close', () => dialog.remove(), { once: true });
+  cancel.addEventListener('click', close);
+  form.addEventListener('submit', event => {
+    event.preventDefault();
+    try {
+      voidUniversalMovement(movementId, { reason: reasonInput.value });
+      close();
+      onChanged?.();
+      renderHistory();
+    } catch (err) {
+      console.error('Anular movimiento:', err);
+      error.textContent = 'No se pudo anular el movimiento.';
+    }
+  });
+  if (typeof dialog.showModal === 'function') dialog.showModal(); else { dialog.setAttribute('open', ''); dialog.classList.add('quick-entry-fallback'); }
+  confirmBtn.focus();
+}
+
 let bound = false;
 let changeHandler = null;
 export function initHistoryFilters(onChanged) {
@@ -172,11 +210,7 @@ export function initHistoryFilters(onChanged) {
     const action = btn.dataset.historyAction, id = btn.dataset.id;
     if (!id) return;
     if (action === 'edit') return openEditMovementDialog(id, changeHandler);
-    if (action === 'void') {
-      if (typeof confirm === 'function' && !confirm('¿Anular este movimiento? Se conservará en el Historial como anulado y se revertirá su efecto en saldos y presupuestos.')) return;
-      try { voidUniversalMovement(id); changeHandler?.(); renderHistory(); } catch (err) { console.error(err); }
-      return;
-    }
+    if (action === 'void') return openVoidMovementDialog(id, changeHandler);
     if (action === 'restore') {
       try { restoreVoidedMovement(id); changeHandler?.(); renderHistory(); } catch (err) { console.error(err); }
     }

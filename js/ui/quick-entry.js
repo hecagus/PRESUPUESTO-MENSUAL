@@ -110,7 +110,7 @@ function openQuickEntry(type,onRecorded){
     event.preventDefault();
     if(saved)return;
     const number=Number(amount.input.value),desc=description.input.value.trim();
-    if(!Number.isFinite(number)||number<=0||number>1e12||!desc){error.textContent='Indica un monto positivo y un concepto válido.';return;}
+    if(!Number.isFinite(number)||number<=0||number>1e8||!desc){error.textContent='Indica un monto positivo (máximo $100,000,000) y un concepto válido.';return;}
     confirm.disabled=true;error.textContent='';
     try{
       recordUniversalMovement({

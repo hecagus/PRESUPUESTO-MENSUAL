@@ -1,12 +1,13 @@
 /* v2.3.0 - Cuentas reales, transferencias y movimientos universales. */
-import { safeFloat, uuid, ACCOUNT_TYPES } from './01_consts_utils.js';
+import { safeFloat, uuid, ACCOUNT_TYPES, periodIdFor } from './01_consts_utils.js';
 import { getState, saveData, sanearDatos } from './02_data.js';
 import { personalCash, actualPaymentDate, accountLedgerBalance } from './domain/financial-rules.js';
 
 const EPS=0.005;
+const MAX_MONEY=1e8;
 const BASE_ACCOUNT_ID='acct-personal';
 const text=(value,code='DESCRIPCION_INVALIDA')=>{const v=String(value??'').trim();if(!v)throw new Error(code);return v;};
-const positive=(value,code='MONTO_INVALIDO')=>{const n=safeFloat(value);if(!(n>0))throw new Error(code);return n;};
+const positive=(value,code='MONTO_INVALIDO')=>{const n=safeFloat(value);if(!(n>0)||n>MAX_MONEY)throw new Error(code);return n;};
 
 function normalizeAccount(a){
   return {
@@ -68,7 +69,8 @@ export function recordUniversalMovement({type,description,amount,accountId,categ
   ensureAccountsEngine();const state=getState(),account=state.accounts.find(a=>a.id===accountId&&a.ownership!=='third_party'&&a.active!==false);
   if(!account)throw new Error('CUENTA_NO_ENCONTRADA');
   const tipo=type==='income'?'ingreso':type==='expense'?'gasto':null;if(!tipo)throw new Error('TIPO_MOVIMIENTO_INVALIDO');
-  if(normalizedSourceId&&!(state.workSources||[]).some(s=>s.id===normalizedSourceId))throw new Error('FUENTE_NO_ENCONTRADA');
+  const workSource=normalizedSourceId?(state.workSources||[]).find(s=>s.id===normalizedSourceId)||null:null;
+  if(normalizedSourceId&&!workSource)throw new Error('FUENTE_NO_ENCONTRADA');
   let householdItem=null;
   if(normalizedHouseholdId){
     if(tipo!=='gasto')throw new Error('GASTO_HOGAR_NO_ENCONTRADO');
@@ -76,9 +78,16 @@ export function recordUniversalMovement({type,description,amount,accountId,categ
     if(!householdItem||householdItem.priority==='obligatory')throw new Error('GASTO_HOGAR_NO_ENCONTRADO');
   }
   const recordedDate=actualPaymentDate(date);
+  let periodFields={};
+  if(tipo==='ingreso'&&workSource&&workSource.kind==='employment'&&['daily','weekly','biweekly','monthly'].includes(workSource.compensation)){
+    const periodo=periodIdFor(workSource.compensation,recordedDate);
+    const alreadyPaid=(state.movimientos||[]).some(m=>m.tipo==='ingreso'&&m.sourceId===workSource.id&&m.periodo===periodo&&m.paymentKind==='source_period'&&!m.voided);
+    if(!alreadyPaid)periodFields={periodo,paymentKind:'source_period'};
+  }
   const movement={
     id:operationId?`payment-${encodeURIComponent(operationId)}`:uuid(),...(operationId?{operationId}:{}),fecha:recordedDate.toISOString(),tipo,desc:text(description),monto:positive(amount),categoria:String(category||householdItem?.category||'Otros'),
     sourceId:normalizedSourceId,fuente:normalizedSourceId||'personal',accountId,affectsPersonal:true,movementKind:'universal',
+    ...periodFields,
     ...(householdItem?{householdExpenseId:householdItem.id}:{}),
     tags:Array.isArray(tags)?tags.map(x=>String(x).trim()).filter(Boolean):[],
     ...(operatingPayment?{operatingObligationId:operatingPayment.id,operatingPeriod:operatingPayment.period,operatingDueDate:operatingPayment.dueDate,operatingExpectedAmount:operatingPayment.expectedAmount,...(operatingPayment.settled===true?{operatingSettled:true}:{})}:{})

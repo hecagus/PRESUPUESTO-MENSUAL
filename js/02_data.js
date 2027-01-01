@@ -44,7 +44,8 @@ export function saveData(){
 }
 
 const requireText=(value,code='DESCRIPCION_INVALIDA')=>{const text=String(value??'').trim();if(!text)throw new Error(code);return text;};
-const requirePositive=(value,code='MONTO_INVALIDO')=>{const n=safeFloat(value);if(!(n>0))throw new Error(code);return n;};
+const MAX_MONEY=1e8;
+const requirePositive=(value,code='MONTO_INVALIDO')=>{const n=safeFloat(value);if(!(n>0)||n>MAX_MONEY)throw new Error(code);return n;};
 const sourceLabel=s=>s?.name||'Ingreso';
 const sourceStatus=s=>s?.status||((s?.active===false)?(s?.endedAt?'ended':'paused'):'active');
 const sourceUsable=s=>sourceStatus(s)==='active';
@@ -171,7 +172,19 @@ export function registrarGasolina(litros,costo,km,pagador=null,gasolinera=''){
 export function registrarPagoJaimau(monto,fecha=Date.now()){const s=legacySource('jaimau');if(!s)throw new Error('FUENTE_NO_ENCONTRADA');return registrarPagoFuente(s.id,monto,fecha);}
 
 export function nuevoGasto(desc,monto,categoria,frecuencia){const d=requireText(desc),m=requirePositive(monto),id=uuid();if(frecuencia!=='Unico'||categoria==='Ahorro')store.gastosFijosMensuales.push({id,desc:d,monto:m,categoria,frecuencia});if(frecuencia==='Unico'&&categoria!=='Ahorro')store.movimientos.push({id,fecha:new Date().toISOString(),tipo:'gasto',desc:d,monto:m,categoria,accountId:PERSONAL_ACCOUNT_ID,affectsPersonal:true});return commit();}
-export function nuevaDeuda(desc,total,cuota,frecuencia,diaPago){const d=requireText(desc),t=requirePositive(total,'TOTAL_INVALIDO'),c=requirePositive(cuota,'CUOTA_INVALIDA');if(c>t+0.005)throw new Error('CUOTA_MAYOR_TOTAL');store.deudas.push({id:uuid(),desc:d,montoTotal:t,montoCuota:c,frecuencia,diaPago,saldo:t,creadaEn:new Date().toISOString()});return commit();}
+export function nuevaDeuda(desc,total,cuota,frecuencia,diaPago){
+  const d=requireText(desc),t=requirePositive(total,'TOTAL_INVALIDO'),c=requirePositive(cuota,'CUOTA_INVALIDA');
+  if(c>t+0.005)throw new Error('CUOTA_MAYOR_TOTAL');
+  let validDay=diaPago;
+  if(diaPago!==undefined&&diaPago!==null&&String(diaPago).trim()!==''){
+    const num=Number(String(diaPago).trim());
+    const weekly=/^semanal|weekly$/i.test(String(frecuencia||''));
+    if(!Number.isInteger(num)||num<1||num>(weekly?7:31))throw new Error('DIA_PAGO_INVALIDO');
+    validDay=num;
+  }
+  store.deudas.push({id:uuid(),desc:d,montoTotal:t,montoCuota:c,frecuencia,diaPago:validDay,saldo:t,creadaEn:new Date().toISOString()});
+  return commit();
+}
 export function abonarDeuda(id,fecha=Date.now(),options={}){
   const existing=options.operationId&&store.movimientos.find(m=>m.operationId===options.operationId);
   if(existing){if(existing.debtId!==id)throw new Error('OPERACION_INCOMPATIBLE');return store;}
