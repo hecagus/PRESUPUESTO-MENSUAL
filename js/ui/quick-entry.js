@@ -105,9 +105,8 @@ function openQuickEntry(type,onRecorded){
   const close=()=>{if(dialog.open&&typeof dialog.close==='function')dialog.close();else dialog.remove();};
   dialog.addEventListener('close',()=>dialog.remove(),{once:true});
   cancel.addEventListener('click',close);
-  const opId=uuid();let saved=false;
-  form.addEventListener('submit',event=>{
-    event.preventDefault();
+  const opId=uuid();let saved=false,pendingOverdraft=false;
+  const submitMovement=(allowOverdraft=false)=>{
     if(saved)return;
     const number=Number(amount.input.value),desc=description.input.value.trim();
     if(!Number.isFinite(number)||number<=0||number>1e8||!desc){error.textContent='Indica un monto positivo (máximo $100,000,000) y un concepto válido.';return;}
@@ -117,7 +116,9 @@ function openQuickEntry(type,onRecorded){
         type,description:desc,amount:number,accountId:account.value,category:category.value,
         sourceId:sourceSelect?.value||null,
         householdExpenseId:householdSelect?.value||null,
-        operationId:opId
+        operationId:opId,
+        enforceOverdraft:type==='expense',
+        allowOverdraft
       });
       saved=true;
       try{localStorage.setItem(ACCOUNT_KEY,account.value);}catch{}
@@ -125,15 +126,32 @@ function openQuickEntry(type,onRecorded){
       onRecorded?.();
     }catch(e){
       console.error('Captura rápida:',e);
+      if(e.message==='CONFIRMAR_SOBREGIRO'){
+        pendingOverdraft=true;
+        error.textContent='Esta cuenta de débito/wallet quedaría en saldo negativo. Cambia de cuenta, registra un ingreso/concilia en Inteligencia, o pulsa «Confirmar sobregiro» para continuar.';
+        confirm.textContent='Confirmar sobregiro';
+        confirm.disabled=false;
+        return;
+      }
+      pendingOverdraft=false;confirm.textContent='Guardar movimiento';
       error.textContent=({
         CUENTA_NO_ENCONTRADA:'La cuenta ya no está disponible.',
         GASTO_HOGAR_NO_ENCONTRADO:'El presupuesto o concepto de Hogar ya no está disponible.',
         FUENTE_NO_ENCONTRADA:'La fuente laboral ya no está disponible.',
+        SALDO_EFECTIVO_INSUFICIENTE:'Saldo insuficiente en efectivo (no se permite saldo negativo). Cambia la cuenta de pago, registra un ingreso o concilia tu saldo en Inteligencia.',
+        LIMITE_CREDITO_EXCEDIDO:'Este gasto supera el límite disponible de la tarjeta de crédito. Cambia la cuenta de pago o ajusta el monto.',
+        CONFLICTO_PESTANA:'Otra pestaña guardó cambios más recientes. Recarga antes de volver a guardar.',
         OPERACION_INCOMPATIBLE:'El movimiento cambió. Reabre el formulario.',
         MONTO_INVALIDO:'Monto no válido.'
       })[e.message]||'No se pudo guardar. Comprueba tus datos.';
       confirm.disabled=false;
     }
+  };
+  account.addEventListener('change',()=>{pendingOverdraft=false;confirm.textContent='Guardar movimiento';});
+  amount.input.addEventListener('input',()=>{pendingOverdraft=false;confirm.textContent='Guardar movimiento';});
+  form.addEventListener('submit',event=>{
+    event.preventDefault();
+    submitMovement(pendingOverdraft);
   });
   if(typeof dialog.showModal==='function')dialog.showModal();else{dialog.setAttribute('open','');dialog.classList.add('quick-entry-fallback');}
   amount.input.focus();

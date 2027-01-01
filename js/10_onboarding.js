@@ -1,5 +1,5 @@
 /* v2.7.1 - Acceso primero, PWA, onboarding adaptativo y edición conectada a Hogar. */
-import { SOURCE_KINDS, COMPENSATIONS, TRANSPORT_MODES, fmtMoney } from './01_consts_utils.js';
+import { SOURCE_KINDS, COMPENSATIONS, TRANSPORT_MODES, INCOME_EXPECTATION_MODES, fmtMoney } from './01_consts_utils.js';
 import * as Data from './02_data.js';
 import { initSync, notifyLocalChange, prepareFreshBudget, syncNow } from './07_sync.js';
 import { initPWA, promptInstall, installationHelp } from './08_pwa.js';
@@ -18,6 +18,7 @@ const compensationOptions=kind=>{
 };
 const kindOptions=()=>Object.entries(SOURCE_KINDS).map(([k,v])=>`<option value="${k}">${v.icon} ${v.label}</option>`).join('');
 const transportOptions=()=>Object.entries(TRANSPORT_MODES).map(([k,v])=>`<option value="${k}">${v.label}</option>`).join('');
+const incomeModeOptions=()=>Object.entries(INCOME_EXPECTATION_MODES).map(([k,v])=>`<option value="${k}">${v}</option>`).join('');
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const statusLabel=s=>s==='ended'?'Finalizada':s==='paused'?'Pausada':'Activa';
 
@@ -70,23 +71,34 @@ function finishRestore(){
 function ensureDrafts(){
   const selected=selectedUseCases();
   for(const kind of selected){
-    if(!sourceDrafts.some(s=>s.kind===kind))sourceDrafts.push({id:null,name:'',kind,compensation:kind==='employment'?'biweekly':kind==='gig'?'per_shift':kind==='freelance'?'per_project':'per_sale',trackTime:['employment','gig','freelance'].includes(kind),trackDistance:false,fuelPayer:'none',status:'active',active:true,transport:{mode:$('setupTransport').value||'none',public:{outboundRides:0,returnRides:0,fare:0,daysPerWeek:5}}});
+    if(!sourceDrafts.some(s=>s.kind===kind))sourceDrafts.push({id:null,name:'',kind,compensation:kind==='employment'?'biweekly':kind==='gig'?'per_shift':kind==='freelance'?'per_project':'per_sale',incomeExpectationMode:kind==='employment'?'fixed':'unknown',expectedMonthlyIncome:'',trackTime:['employment','gig','freelance'].includes(kind),trackDistance:false,fuelPayer:'none',status:'active',active:true,transport:{mode:$('setupTransport').value||'none',public:{outboundRides:0,returnRides:0,fare:0,daysPerWeek:5}}});
   }
 }
 
 function renderSources(){
   ensureDrafts();const box=$('sourceEditors');
   if(!sourceDrafts.length){box.innerHTML='<p class="muted">Sin fuentes de trabajo. Tu app funcionará como presupuesto personal.</p>';return;}
-  box.innerHTML=sourceDrafts.map((s,i)=>`<div class="source-editor ${s.status==='ended'?'status-ended':''}" data-source-index="${i}">
+  box.innerHTML=sourceDrafts.map((s,i)=>{
+    const mode=INCOME_EXPECTATION_MODES[s.incomeExpectationMode]?s.incomeExpectationMode:'unknown';
+    return `<div class="source-editor ${s.status==='ended'?'status-ended':''}" data-source-index="${i}">
     <div class="source-row"><div><label>Tipo</label><select class="input-control source-kind">${kindOptions()}</select></div><div><label>Cómo cobras</label><select class="input-control source-comp">${compensationOptions(s.kind)}</select></div></div>
     <label>Nombre</label><input class="input-control source-name" value="${esc(s.name)}" placeholder="Empresa, plataforma, negocio o actividad">
+    <div class="source-row"><div><label>Esquema de ingreso esperado</label><select class="input-control source-income-mode">${incomeModeOptions()}</select></div><div class="source-expected-wrap"${mode==='unknown'?' style="display:none"':''}><label>Ingreso mensual esperado ($)</label><input class="input-control source-expected-income" type="number" min="0" step="0.01" inputmode="decimal" value="${s.expectedMonthlyIncome??''}" placeholder="Opcional · no es dinero recibido"></div></div>
     ${edit?`<label>Estado</label><select class="input-control source-status"><option value="active">Activa</option><option value="paused">Pausada</option><option value="ended">Finalizada</option></select>`:''}
     <label class="checkline"><input type="checkbox" class="source-time" ${s.trackTime?'checked':''}> Registrar jornadas / tiempo</label>
     ${s.id?'':`<button class="btn btn-outline source-remove" type="button" style="margin-top:6px">Quitar borrador</button>`}
     ${s.id&&s.status==='ended'?'<small class="muted">El historial de esta fuente se conserva. Puedes reactivarla cambiando su estado.</small>':''}
-  </div>`).join('');
+  </div>`;
+  }).join('');
   [...box.querySelectorAll('.source-editor')].forEach((el,i)=>{
-    const draft=sourceDrafts[i],kind=el.querySelector('.source-kind'),comp=el.querySelector('.source-comp'),status=el.querySelector('.source-status');kind.value=draft.kind;comp.value=draft.compensation;if(status)status.value=draft.status||'active';
+    const draft=sourceDrafts[i],kind=el.querySelector('.source-kind'),comp=el.querySelector('.source-comp'),status=el.querySelector('.source-status'),incMode=el.querySelector('.source-income-mode'),incWrap=el.querySelector('.source-expected-wrap'),incVal=el.querySelector('.source-expected-income');
+    kind.value=draft.kind;comp.value=draft.compensation;if(status)status.value=draft.status||'active';
+    if(incMode)incMode.value=INCOME_EXPECTATION_MODES[draft.incomeExpectationMode]?draft.incomeExpectationMode:'unknown';
+    incMode?.addEventListener('change',()=>{
+      draft.incomeExpectationMode=incMode.value;
+      if(incWrap)incWrap.style.display=incMode.value==='unknown'?'none':'block';
+      if(incMode.value==='unknown'&&incVal){incVal.value='';draft.expectedMonthlyIncome='';}
+    });
     kind.onchange=()=>{syncDrafts();draft.kind=kind.value;draft.compensation=kind.value==='employment'?'biweekly':kind.value==='gig'?'per_shift':kind.value==='freelance'?'per_project':'per_sale';renderSources();};
     el.querySelector('.source-remove')?.addEventListener('click',()=>{syncDrafts();sourceDrafts.splice(i,1);renderSources();});
   });
@@ -99,6 +111,9 @@ function syncDrafts(){
     const kind=el.querySelector('.source-kind'),comp=el.querySelector('.source-comp'),name=el.querySelector('.source-name'),time=el.querySelector('.source-time');
     if(!kind||!comp||!name||!time)return;
     s.kind=kind.value;s.compensation=comp.value;s.name=name.value.trim();s.trackTime=time.checked;s.status=el.querySelector('.source-status')?.value||s.status||'active';s.active=s.status==='active';
+    const incMode=el.querySelector('.source-income-mode'),incVal=el.querySelector('.source-expected-income');
+    if(incMode)s.incomeExpectationMode=incMode.value;
+    if(incVal)s.expectedMonthlyIncome=incMode?.value==='unknown'?'':incVal.value;
   });
 }
 
@@ -127,11 +142,11 @@ function renderTransportConfig(){
   [...box.querySelectorAll('.transport-editor')].forEach(el=>{const i=Number(el.dataset.sourceIndex),s=sourceDrafts[i],mode=el.querySelector('.source-transport'),fuel=el.querySelector('.source-fuel');mode.value=s.transport?.mode||$('setupTransport').value||'none';if(fuel)fuel.value=s.fuelPayer||'personal';mode.onchange=()=>{syncTransportDrafts();s.transport.mode=mode.value;renderTransportConfig();};});
 }
 
-function addSource(){syncDrafts();sourceDrafts.push({id:null,name:'',kind:'other',compensation:'variable',trackTime:false,trackDistance:false,fuelPayer:'none',status:'active',active:true,transport:{mode:$('setupTransport').value||'none',public:{outboundRides:0,returnRides:0,fare:0,daysPerWeek:5}}});renderSources();}
+function addSource(){syncDrafts();sourceDrafts.push({id:null,name:'',kind:'other',compensation:'variable',incomeExpectationMode:'unknown',expectedMonthlyIncome:'',trackTime:false,trackDistance:false,fuelPayer:'none',status:'active',active:true,transport:{mode:$('setupTransport').value||'none',public:{outboundRides:0,returnRides:0,fare:0,daysPerWeek:5}}});renderSources();}
 
 const draftPublicMonthly=s=>{const p=s.transport?.public||{};return s.transport?.mode==='public'?(Number(p.outboundRides||0)+Number(p.returnRides||0))*Number(p.fare||0)*Number(p.daysPerWeek??0)*(52/12):0;};
 
-function review(){syncDrafts();syncTransportDrafts();const transport=TRANSPORT_MODES[$('setupTransport').value]?.label||'Ninguno';$('setupReview').innerHTML=`<strong>Tu app quedará así:</strong><ul style="margin:8px 0 0 18px">${sourceDrafts.filter(s=>s.name).map(s=>`<li>${SOURCE_KINDS[s.kind]?.icon||'💰'} ${esc(s.name)} · ${COMPENSATIONS[s.compensation]?.label||s.compensation} · ${statusLabel(s.status)}${draftPublicMonthly(s)>0?` · traslado ${fmtMoney(draftPublicMonthly(s))}/mes`:''}</li>`).join('')||'<li>Finanzas personales</li>'}<li>🚦 Transporte predeterminado: ${transport}</li><li>🏠 ${HOUSING_MODES[livingValues().housingMode]||'Vivienda'}${livingValues().housingMode!=='none'?` · ${fmtMoney(livingValues().housingAmount)}/mes · próximo pago ${esc(livingValues().housingDate)}`:''}</li><li>🛒 Despensa y comida: ${livingValues().foodMode==='budget'?`${fmtMoney(livingValues().foodAmount)} para terminar el periodo · ${fmtMoney(livingValues().foodMonthlyAmount||livingValues().foodAmount)} por periodo (${{weekly:'semanal',biweekly:'quincenal',monthly:'mensual'}[livingValues().foodFrequency]}) · equivalente mensual ${fmtMoney(Number(livingValues().foodMonthlyAmount||livingValues().foodAmount)*({weekly:52/12,biweekly:2,monthly:1}[livingValues().foodFrequency]))}`:'lo configuraré después'}</li></ul>`;}
+function review(){syncDrafts();syncTransportDrafts();const transport=TRANSPORT_MODES[$('setupTransport').value]?.label||'Ninguno';$('setupReview').innerHTML=`<strong>Tu app quedará así:</strong><ul style="margin:8px 0 0 18px">${sourceDrafts.filter(s=>s.name).map(s=>{const exp=s.incomeExpectationMode&&s.incomeExpectationMode!=='unknown'&&Number(s.expectedMonthlyIncome)>0?` · esperado ${fmtMoney(s.expectedMonthlyIncome)}/mes (${INCOME_EXPECTATION_MODES[s.incomeExpectationMode]})`:'';return `<li>${SOURCE_KINDS[s.kind]?.icon||'💰'} ${esc(s.name)} · ${COMPENSATIONS[s.compensation]?.label||s.compensation} · ${statusLabel(s.status)}${exp}${draftPublicMonthly(s)>0?` · traslado ${fmtMoney(draftPublicMonthly(s))}/mes`:''}</li>`;}).join('')||'<li>Finanzas personales</li>'}<li>🚦 Transporte predeterminado: ${transport}</li><li>🏠 ${HOUSING_MODES[livingValues().housingMode]||'Vivienda'}${livingValues().housingMode!=='none'?` · ${fmtMoney(livingValues().housingAmount)}/mes · próximo pago ${esc(livingValues().housingDate)}`:''}</li><li>🛒 Despensa y comida: ${livingValues().foodMode==='budget'?`${fmtMoney(livingValues().foodAmount)} para terminar el periodo · ${fmtMoney(livingValues().foodMonthlyAmount||livingValues().foodAmount)} por periodo (${{weekly:'semanal',biweekly:'quincenal',monthly:'mensual'}[livingValues().foodFrequency]}) · equivalente mensual ${fmtMoney(Number(livingValues().foodMonthlyAmount||livingValues().foodAmount)*({weekly:52/12,biweekly:2,monthly:1}[livingValues().foodFrequency]))}`:'lo configuraré después'}</li></ul>`;}
 
 function showStep(){
   document.querySelectorAll('.setup-step').forEach((el,i)=>el.classList.toggle('active',i===step));document.querySelectorAll('.setup-progress span').forEach((el,i)=>el.classList.toggle('on',i<=step));$('setupBack').style.visibility=step===0?'hidden':'visible';$('setupNext').textContent=step===4?(edit?'Guardar cambios':'Crear mi app'):'Siguiente';

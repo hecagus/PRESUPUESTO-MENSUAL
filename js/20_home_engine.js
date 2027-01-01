@@ -1,7 +1,7 @@
 /* v3.1.0 - Motor de hogar: obligaciones, presupuestos, vencidos, reservas y pagos idempotentes. Cero DOM. */
 import { safeFloat, uuid } from './01_consts_utils.js';
 import { getState, saveData } from './02_data.js';
-import { monthlyAmount, normalizeFrequency, horizonEnd, inObservedPeriod, localDay, actualPaymentDate } from './domain/financial-rules.js';
+import { monthlyAmount, normalizeFrequency, horizonEnd, inObservedPeriod, localDay, actualPaymentDate, evaluateAccountOutflow } from './domain/financial-rules.js';
 
 const PERSONAL_ACCOUNT_ID='acct-personal';
 const DAY=86400000;
@@ -289,7 +289,12 @@ export function recordHouseholdExpense(id,amount=null,fecha=Date.now(),options={
   const targetAccountId=options.accountId||PERSONAL_ACCOUNT_ID;
   const account=(state.accounts||[]).find(a=>a.id===targetAccountId&&a.ownership!=='third_party'&&a.active!==false);
   if(options.accountId&&!account)throw new Error('CUENTA_NO_ENCONTRADA');
-  state.movimientos.push({id:options.operationId?`payment-${encodeURIComponent(options.operationId)}`:uuid(),...(options.operationId?{operationId:options.operationId}:{}),fecha:d.toISOString(),tipo:'gasto',desc:item.name,monto:m,categoria:item.category,accountId:account?account.id:PERSONAL_ACCOUNT_ID,affectsPersonal:true,householdExpenseId:item.id,householdPeriod:period,...(item.priority==='obligatory'?{householdExpectedAmount:status.target,...(options.settled===true?{householdSettled:true}:{})}:{})});
+  const accId=account?account.id:PERSONAL_ACCOUNT_ID;
+  if(options.enforceOverdraft){
+    const check=evaluateAccountOutflow(state,accId,m,{now:d,allowOverdraft:options.allowOverdraft===true});
+    if(!check.ok)throw new Error(check.code);
+  }
+  state.movimientos.push({id:options.operationId?`payment-${encodeURIComponent(options.operationId)}`:uuid(),...(options.operationId?{operationId:options.operationId}:{}),fecha:d.toISOString(),tipo:'gasto',desc:item.name,monto:m,categoria:item.category,accountId:accId,affectsPersonal:true,householdExpenseId:item.id,householdPeriod:period,...(item.priority==='obligatory'?{householdExpectedAmount:status.target,...(options.settled===true?{householdSettled:true}:{})}:{})});
   if(item.frequency==='one_time'&&(item.priority!=='obligatory'||paidOccurrence(state,item,period)))item.active=false;
   saveData();return item;
 }

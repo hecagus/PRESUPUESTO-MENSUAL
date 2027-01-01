@@ -1,9 +1,9 @@
 import { defaultPersonalAccount,normalizeSource,migrateFixedIncome,migrateWorkSources,migrateTurns,migrateMovements,migrateProfile,migrateAccounts,normalizeBusiness } from './27_legacy_migrations.js';
-import { personalCash, actualPaymentDate, debtPeriodId, accountLedgerBalance, fuelFundTotals, incomePeriodDate } from './domain/financial-rules.js';
+import { personalCash, actualPaymentDate, debtPeriodId, accountLedgerBalance, fuelFundTotals, incomePeriodDate, evaluateAccountOutflow } from './domain/financial-rules.js';
 /* v2.7.1 - Motor financiero configurable. Cero DOM. */
 import {
   STORAGE_KEY, LEGACY_KEYS, SCHEMA_VERSION, MAPA_DIAS, CAPABILITIES,
-  SOURCE_KINDS, COMPENSATIONS, TRANSPORT_MODES, safeFloat, uuid,
+  SOURCE_KINDS, COMPENSATIONS, TRANSPORT_MODES, INCOME_EXPECTATION_MODES, safeFloat, uuid,
   normalizeWeekDay, periodIdFor
 } from './01_consts_utils.js';
 
@@ -21,6 +21,10 @@ const INITIAL_STATE={
 let store=structuredClone(INITIAL_STATE);
 let unreadableStorage=null;
 let lastFinancialSignature=null;
+const TAB_REV_KEY=`${STORAGE_KEY}__tab_rev`;
+let localStorageRev=0;
+let crossTabBound=false;
+const readDiskRevision=()=>{try{return Number(localStorage.getItem(TAB_REV_KEY))||0;}catch{return 0;}};
 const realFinancialSignature=s=>JSON.stringify({
   movimientos:(s.movimientos||[]).filter(m=>m.categoria!=='Sistema'&&!m.goalTransfer&&!m.legacySavingsTransfer&&m.movementKind!=='reconciliation').map(m=>[m.id,m.tipo,m.monto,m.fecha,m.accountId,m.debtId,m.sourceId,m.periodo,m.paymentKind,m.categoria,m.desc]),
   turnos:(s.turnos||[]).map(t=>[t.id,t.fin,t.ganancia]),
@@ -31,8 +35,13 @@ export const createEmptyState=()=>structuredClone({...INITIAL_STATE,accounts:[de
 export const getCapabilities=()=>new Set(store.profile?.capabilities||[]);
 export const fuenteById=id=>store.workSources.find(x=>x.id===id)||null;
 export const cuentaById=id=>store.accounts.find(x=>x.id===id)||null;
-export function saveData(){
+export function saveData({force=false}={}){
   if(unreadableStorage!==null)throw new Error('STORAGE_DATA_INVALIDA');
+  const diskRev=readDiskRevision();
+  if(!force&&diskRev>localStorageRev){
+    if(typeof document!=='undefined'&&typeof CustomEvent==='function')document.dispatchEvent(new CustomEvent('budget:tab-conflict',{detail:{localRev:localStorageRev,diskRev}}));
+    throw new Error('CONFLICTO_PESTANA');
+  }
   const signature=realFinancialSignature(store);
   if(lastFinancialSignature!==null&&signature!==lastFinancialSignature&&store.profile?.onboarded){
     store.financialPlan=store.financialPlan||{};
@@ -40,7 +49,24 @@ export function saveData(){
   }
   store.schemaVersion=SCHEMA_VERSION;
   localStorage.setItem(STORAGE_KEY,JSON.stringify(store));
+  const nextRev=Math.max(localStorageRev,diskRev)+1;
+  try{localStorage.setItem(TAB_REV_KEY,String(nextRev));}catch{}
+  localStorageRev=nextRev;
   lastFinancialSignature=signature;
+}
+
+export function initCrossTabSync(onExternalUpdate){
+  if(crossTabBound||typeof window==='undefined'||typeof window.addEventListener!=='function')return;
+  crossTabBound=true;
+  window.addEventListener('storage',event=>{
+    if(event.key!==STORAGE_KEY||!event.newValue)return;
+    try{
+      const rev=readDiskRevision();
+      if(rev>0&&rev<=localStorageRev)return;
+      loadData();
+      onExternalUpdate?.({rev:localStorageRev});
+    }catch(err){console.error('Cross-tab sync:',err);}
+  });
 }
 
 const requireText=(value,code='DESCRIPCION_INVALIDA')=>{const text=String(value??'').trim();if(!text)throw new Error(code);return text;};
@@ -55,7 +81,7 @@ const sourceTransportMode=s=>s?.transport?.mode||s?.transportMode||store.profile
 export function loadData(){
   lastFinancialSignature=null;
   let raw=localStorage.getItem(STORAGE_KEY);if(raw===null){for(const k of LEGACY_KEYS){const v=localStorage.getItem(k);if(v!==null){raw=v;break;}}}
-  if(raw!==null){try{const x=JSON.parse(raw);if(!x||typeof x!=='object'||Array.isArray(x)||!['profile','movimientos','parametros','wallet','workSources','deudas','financialPlan'].some(k=>Object.hasOwn(x,k)))throw new Error('BACKUP_INVALIDO');const sources=migrateWorkSources(x),profile=migrateProfile(x,sources),accounts=migrateAccounts(x,sources);store={...structuredClone(INITIAL_STATE),...x,profile,workSources:sources,accounts,assets:Array.isArray(x.assets)?x.assets:[],wallet:{...INITIAL_STATE.wallet,...(x.wallet||{})},parametros:{...INITIAL_STATE.parametros,...(x.parametros||{})},categoriasPersonalizadas:{...INITIAL_STATE.categoriasPersonalizadas,...(x.categoriasPersonalizadas||{})},ingresosFijos:migrateFixedIncome(x.ingresosFijos),turnos:migrateTurns(x.turnos,sources),movimientos:migrateMovements(x.movimientos),fondosCombustibleEmpresa:Array.isArray(x.fondosCombustibleEmpresa)?x.fondosCombustibleEmpresa:[],business:normalizeBusiness(x.business),activeActivity:x.activeActivity||x.turnoActivo||null,turnoActivo:x.turnoActivo||x.activeActivity||null};}catch(e){unreadableStorage=raw;throw Object.assign(new Error('STORAGE_DATA_INVALIDA'),{cause:e});}}else store=structuredClone(INITIAL_STATE);unreadableStorage=null;sanearDatos();lastFinancialSignature=realFinancialSignature(store);return store;
+  if(raw!==null){try{const x=JSON.parse(raw);if(!x||typeof x!=='object'||Array.isArray(x)||!['profile','movimientos','parametros','wallet','workSources','deudas','financialPlan'].some(k=>Object.hasOwn(x,k)))throw new Error('BACKUP_INVALIDO');const sources=migrateWorkSources(x),profile=migrateProfile(x,sources),accounts=migrateAccounts(x,sources);store={...structuredClone(INITIAL_STATE),...x,profile,workSources:sources,accounts,assets:Array.isArray(x.assets)?x.assets:[],wallet:{...INITIAL_STATE.wallet,...(x.wallet||{})},parametros:{...INITIAL_STATE.parametros,...(x.parametros||{})},categoriasPersonalizadas:{...INITIAL_STATE.categoriasPersonalizadas,...(x.categoriasPersonalizadas||{})},ingresosFijos:migrateFixedIncome(x.ingresosFijos),turnos:migrateTurns(x.turnos,sources),movimientos:migrateMovements(x.movimientos),fondosCombustibleEmpresa:Array.isArray(x.fondosCombustibleEmpresa)?x.fondosCombustibleEmpresa:[],business:normalizeBusiness(x.business),activeActivity:x.activeActivity||x.turnoActivo||null,turnoActivo:x.turnoActivo||x.activeActivity||null};localStorageRev=readDiskRevision();}catch(e){unreadableStorage=raw;throw Object.assign(new Error('STORAGE_DATA_INVALIDA'),{cause:e});}}else{store=structuredClone(INITIAL_STATE);localStorageRev=readDiskRevision();}unreadableStorage=null;sanearDatos();lastFinancialSignature=realFinancialSignature(store);return store;
 }
 
 export function deriveCapabilities(){
@@ -77,25 +103,32 @@ export function sanearDatos(){
   deriveCapabilities();reconstruirSobres();calcularObjetivosYMeta();saveData();
 }
 
-function reconstruirSobres(){const refs=new Set(),ensure=(refId,tipo,desc,meta,freq,dp,cat)=>{refs.add(refId);let s=store.wallet.sobres.find(x=>x.refId===refId);if(!s){s={id:uuid(),refId,tipo,desc,acumulado:0,objetivoHoy:0};store.wallet.sobres.push(s);}Object.assign(s,{tipo,desc,meta:safeFloat(meta),frecuencia:freq});if(dp!==undefined&&dp!==null&&dp!=='')s.diaPago=dp;if(cat)s.categoria=cat;};store.deudas.filter(d=>safeFloat(d.saldo)>0).forEach(d=>ensure(d.id,'deuda',d.desc,d.montoCuota,d.frecuencia,d.diaPago,'Deuda'));store.gastosFijosMensuales.forEach(g=>ensure(g.id,'gasto',g.desc,g.monto,g.frecuencia,g.diaPago,g.categoria));store.wallet.sobres=store.wallet.sobres.filter(s=>refs.has(s.refId));}
+function reconstruirSobres(){const refs=new Set(),ensure=(refId,tipo,desc,meta,freq,dp,cat)=>{refs.add(refId);let s=store.wallet.sobres.find(x=>x.refId===refId);if(!s){s={id:uuid(),refId,tipo,desc,acumulado:0,objetivoHoy:0};store.wallet.sobres.push(s);}Object.assign(s,{tipo,desc,meta:safeFloat(meta),frecuencia:freq});if(dp!==undefined&&dp!==null&&dp!=='')s.diaPago=dp;if(cat)s.categoria=cat;};store.deudas.filter(d=>!d.archived&&d.active!==false&&safeFloat(d.saldo)>0).forEach(d=>ensure(d.id,'deuda',d.desc,d.montoCuota,d.frecuencia,d.diaPago,'Deuda'));store.gastosFijosMensuales.forEach(g=>ensure(g.id,'gasto',g.desc,g.monto,g.frecuencia,g.diaPago,g.categoria));store.wallet.sobres=store.wallet.sobres.filter(s=>refs.has(s.refId));}
 
 export function calcularObjetivosYMeta(){
   const now=new Date(),hoy=MAPA_DIAS[now.getDay()],diaMes=now.getDate(),hoyStr=now.toDateString();let base=0;const cuota=(m,f)=>f==='Diario'?safeFloat(m):f==='Semanal'?safeFloat(m)/7:f==='Mensual'?safeFloat(m)/30:0;
-  store.deudas.forEach(d=>{if(safeFloat(d.saldo)>0)base+=cuota(d.montoCuota,d.frecuencia)});store.gastosFijosMensuales.forEach(g=>{if(g.categoria!=='Ahorro'&&g.categoria!=='Meta')base+=cuota(g.monto,g.frecuencia)});
+  store.deudas.forEach(d=>{if(!d.archived&&d.active!==false&&safeFloat(d.saldo)>0)base+=cuota(d.montoCuota,d.frecuencia)});store.gastosFijosMensuales.forEach(g=>{if(g.categoria!=='Ahorro'&&g.categoria!=='Meta')base+=cuota(g.monto,g.frecuencia)});
   const movHoy=store.movimientos.filter(m=>new Date(m.fecha).toDateString()===hoyStr&&m.affectsPersonal!==false);let deficit=0,mora=0;
   store.wallet.sobres.forEach(s=>{if(s.categoria==='Ahorro'||s.categoria==='Meta')return;const pagado=s.tipo==='deuda'?movHoy.some(m=>m.tipo==='gasto'&&m.desc===`Abono: ${s.desc}`):movHoy.some(m=>m.tipo==='gasto'&&m.desc===s.desc);s.pagadoHoy=pagado;let ideal=0;if(s.frecuencia==='Diario')ideal=s.meta;else if(s.frecuencia==='Semanal'){const dp=normalizeWeekDay(s.diaPago),dias=hoy===dp?7:(hoy>dp?hoy-dp:(7-dp)+hoy);ideal=(s.meta/7)*dias;}else if(s.frecuencia==='Mensual')ideal=(s.meta/30)*diaMes;s.objetivoHoy=pagado&&s.frecuencia==='Diario'?0:Math.min(ideal,s.meta);if(s.frecuencia!=='Diario'){if(s.acumulado<s.objetivoHoy)deficit+=s.objetivoHoy-s.acumulado;const dp=s.frecuencia==='Semanal'?normalizeWeekDay(s.diaPago):Number.parseInt(s.diaPago||7,10),vencido=s.frecuencia==='Semanal'?hoy>dp:s.frecuencia==='Mensual'?diaMes>dp:false,creadaHoy=s.tipo==='deuda'&&s.creadaEn&&new Date(s.creadaEn).toDateString()===hoyStr;if(vencido&&!creadaHoy&&s.acumulado<s.meta)mora+=s.meta-s.acumulado;}});
   store.parametros.metaBase=base;store.parametros.deficitTotal=deficit;store.parametros.moraVencida=mora;store.parametros.metaDiaria=base+mora;
 }
 
 const commit=()=>{sanearDatos();return store;};
+const normalizeExpectedIncome=(mode,value)=>{
+  const m=INCOME_EXPECTATION_MODES[mode]?mode:'unknown';
+  if(m==='unknown')return {incomeExpectationMode:'unknown',expectedMonthlyIncome:null};
+  const n=safeFloat(value);
+  return {incomeExpectationMode:m,expectedMonthlyIncome:n>0&&n<=MAX_MONEY?n:null};
+};
 function sourceDefaults(config){
   const kind=SOURCE_KINDS[config.kind]?config.kind:'other',compensation=COMPENSATIONS[config.compensation]?config.compensation:(kind==='gig'?'per_shift':kind==='employment'?'monthly':'variable'),mode=TRANSPORT_MODES[config.transport?.mode]?config.transport.mode:(TRANSPORT_MODES[config.transportMode]?config.transportMode:(store.profile.transportMode||'none')),vehicle=TRANSPORT_MODES[mode]?.vehicle,status=config.status||((config.active===false)?'paused':'active');
-  return{id:config.id||uuid(),name:requireText(config.name,'NOMBRE_INVALIDO'),kind,compensation,trackTime:config.trackTime??['employment','gig','freelance'].includes(kind),trackDistance:config.trackDistance??Boolean(vehicle&&['employment','gig'].includes(kind)),fuelPayer:config.fuelPayer||'personal',fundAccountId:config.fundAccountId||null,status,active:status==='active',transportMode:mode,transport:config.transport||{mode,public:{outboundRides:0,returnRides:0,fare:0,daysPerWeek:5}}};
+  const expected=normalizeExpectedIncome(config.incomeExpectationMode,config.expectedMonthlyIncome);
+  return{id:config.id||uuid(),name:requireText(config.name,'NOMBRE_INVALIDO'),kind,compensation,trackTime:config.trackTime??['employment','gig','freelance'].includes(kind),trackDistance:config.trackDistance??Boolean(vehicle&&['employment','gig'].includes(kind)),fuelPayer:config.fuelPayer||'personal',fundAccountId:config.fundAccountId||null,status,active:status==='active',transportMode:mode,transport:config.transport||{mode,public:{outboundRides:0,returnRides:0,fare:0,daysPerWeek:5}},...expected};
 }
 
 export function crearCuenta(config){const account={id:config?.id||uuid(),name:requireText(config?.name,'NOMBRE_INVALIDO'),type:config?.type||'cash',ownership:config?.ownership||'personal',active:config?.active!==false};store.accounts.push(account);return commit();}
 export function crearFuenteTrabajo(config){const source=sourceDefaults(config||{});if(source.fuelPayer==='company'&&!source.fundAccountId){const account={id:uuid(),name:`Fondo ${source.name}`,type:'third_party',ownership:'third_party',active:true};store.accounts.push(account);source.fundAccountId=account.id;}store.workSources.push(source);return commit();}
-export function actualizarFuenteTrabajo(id,patch){const source=fuenteById(id);if(!source)throw new Error('FUENTE_NO_ENCONTRADA');if(patch.name!==undefined)source.name=requireText(patch.name,'NOMBRE_INVALIDO');for(const key of['kind','compensation','trackTime','trackDistance','fuelPayer','fundAccountId','active','status','transportMode','transport'])if(patch[key]!==undefined)source[key]=patch[key];if(patch.status!==undefined)source.active=patch.status==='active';else if(patch.active!==undefined)source.status=patch.active?'active':'paused';if(source.fuelPayer==='company'&&!source.fundAccountId){const a={id:uuid(),name:`Fondo ${source.name}`,type:'third_party',ownership:'third_party',active:true};store.accounts.push(a);source.fundAccountId=a.id;}return commit();}
+export function actualizarFuenteTrabajo(id,patch){const source=fuenteById(id);if(!source)throw new Error('FUENTE_NO_ENCONTRADA');if(patch.name!==undefined)source.name=requireText(patch.name,'NOMBRE_INVALIDO');for(const key of['kind','compensation','trackTime','trackDistance','fuelPayer','fundAccountId','active','status','transportMode','transport'])if(patch[key]!==undefined)source[key]=patch[key];if(patch.incomeExpectationMode!==undefined||patch.expectedMonthlyIncome!==undefined){Object.assign(source,normalizeExpectedIncome(patch.incomeExpectationMode??source.incomeExpectationMode,patch.expectedMonthlyIncome??source.expectedMonthlyIncome));}if(patch.status!==undefined)source.active=patch.status==='active';else if(patch.active!==undefined)source.status=patch.active?'active':'paused';if(source.fuelPayer==='company'&&!source.fundAccountId){const a={id:uuid(),name:`Fondo ${source.name}`,type:'third_party',ownership:'third_party',active:true};store.accounts.push(a);source.fundAccountId=a.id;}return commit();}
 
 export function configurarOnboarding(config={}){
   const transportMode=TRANSPORT_MODES[config.transportMode]?config.transportMode:'none';store.profile={...store.profile,onboarded:true,displayName:String(config.displayName||store.profile.displayName||'').trim(),useCases:Array.isArray(config.useCases)&&config.useCases.length?config.useCases:['personal'],transportMode,currency:'MXN'};
@@ -185,12 +218,66 @@ export function nuevaDeuda(desc,total,cuota,frecuencia,diaPago){
   store.deudas.push({id:uuid(),desc:d,montoTotal:t,montoCuota:c,frecuencia,diaPago:validDay,saldo:t,creadaEn:new Date().toISOString()});
   return commit();
 }
+export function pagosDeuda(id){
+  const rows=(store.movimientos||[]).filter(m=>m.debtId===id&&m.tipo==='gasto'&&!m.voided);
+  return {count:rows.length,paid:rows.reduce((sum,m)=>sum+safeFloat(m.monto),0),rows};
+}
+export function editarDeuda(id,patch={}){
+  const d=(store.deudas||[]).find(x=>x.id===id);
+  if(!d)throw new Error('DEUDA_NO_ENCONTRADA');
+  if(d.archived||d.active===false)throw new Error('DEUDA_ARCHIVADA');
+  const {paid}=pagosDeuda(id);
+  const nextDesc=patch.desc!==undefined?requireText(patch.desc):d.desc;
+  const nextTotal=patch.total!==undefined?requirePositive(patch.total,'TOTAL_INVALIDO'):safeFloat(d.montoTotal);
+  const nextCuota=patch.cuota!==undefined?requirePositive(patch.cuota,'CUOTA_INVALIDA'):safeFloat(d.montoCuota);
+  if(nextCuota>nextTotal+0.005)throw new Error('CUOTA_MAYOR_TOTAL');
+  if(paid>0&&nextTotal<paid-0.005)throw new Error('TOTAL_MENOR_PAGADO');
+  const nextFreq=patch.frecuencia!==undefined?patch.frecuencia:d.frecuencia;
+  let nextDay=patch.diaPago!==undefined?patch.diaPago:d.diaPago;
+  if(nextDay!==undefined&&nextDay!==null&&String(nextDay).trim()!==''){
+    const num=Number(String(nextDay).trim());
+    const weekly=/^semanal|weekly$/i.test(String(nextFreq||''));
+    if(!Number.isInteger(num)||num<1||num>(weekly?7:31))throw new Error('DIA_PAGO_INVALIDO');
+    nextDay=num;
+  }
+  const at=new Date().toISOString();
+  d.auditLog=Array.isArray(d.auditLog)?d.auditLog:[];
+  d.auditLog.push({action:'edit',at,before:{desc:d.desc,montoTotal:safeFloat(d.montoTotal),montoCuota:safeFloat(d.montoCuota),frecuencia:d.frecuencia,diaPago:d.diaPago,saldo:safeFloat(d.saldo)}});
+  d.desc=nextDesc;d.montoTotal=nextTotal;d.montoCuota=nextCuota;d.frecuencia=nextFreq;d.diaPago=nextDay;
+  d.saldo=Math.max(0,nextTotal-paid);d.editedAt=at;
+  return commit();
+}
+export function eliminarDeuda(id){
+  const idx=(store.deudas||[]).findIndex(x=>x.id===id);
+  if(idx<0)throw new Error('DEUDA_NO_ENCONTRADA');
+  if(pagosDeuda(id).count>0)throw new Error('DEUDA_CON_ABONOS');
+  store.deudas.splice(idx,1);
+  return commit();
+}
+export function archivarDeuda(id,{reason=''}={}){
+  const d=(store.deudas||[]).find(x=>x.id===id);
+  if(!d)throw new Error('DEUDA_NO_ENCONTRADA');
+  const at=new Date().toISOString(),cleanReason=String(reason||'').trim();
+  d.auditLog=Array.isArray(d.auditLog)?d.auditLog:[];
+  d.auditLog.push({action:'archive',at,reason:cleanReason});
+  d.archived=true;d.active=false;d.archivedAt=at;d.archiveReason=cleanReason;
+  return commit();
+}
 export function abonarDeuda(id,fecha=Date.now(),options={}){
   const existing=options.operationId&&store.movimientos.find(m=>m.operationId===options.operationId);
   if(existing){if(existing.debtId!==id)throw new Error('OPERACION_INCOMPATIBLE');return store;}
-  const d=store.deudas.find(x=>x.id===id);if(!d)return store;const p=Math.min(safeFloat(d.montoCuota),safeFloat(d.saldo));if(!(p>0))throw new Error('CUOTA_INVALIDA');
-  const date=actualPaymentDate(fecha);d.saldo=Math.max(0,safeFloat(d.saldo)-p);const s=store.wallet.sobres.find(x=>x.refId===id);if(s)s.acumulado=0;
-  store.movimientos.push({id:options.operationId?`payment-${encodeURIComponent(options.operationId)}`:uuid(),...(options.operationId?{operationId:options.operationId}:{}),fecha:date.toISOString(),tipo:'gasto',desc:`Abono: ${d.desc}`,monto:p,categoria:'Deuda',accountId:PERSONAL_ACCOUNT_ID,affectsPersonal:true,debtId:d.id,debtPeriod:debtPeriodId(d,date),debtPeriodFormat:'local-v2',debtExpectedAmount:p});return commit();
+  const d=store.deudas.find(x=>x.id===id&&!x.archived&&x.active!==false);if(!d)return store;const p=Math.min(safeFloat(d.montoCuota),safeFloat(d.saldo));if(!(p>0))throw new Error('CUOTA_INVALIDA');
+  const date=actualPaymentDate(fecha);
+  const targetAccountId=options.accountId||PERSONAL_ACCOUNT_ID;
+  const account=(store.accounts||[]).find(a=>a.id===targetAccountId&&a.ownership!=='third_party'&&a.active!==false);
+  if(options.accountId&&!account)throw new Error('CUENTA_NO_ENCONTRADA');
+  const accId=account?account.id:PERSONAL_ACCOUNT_ID;
+  if(options.enforceOverdraft){
+    const check=evaluateAccountOutflow(store,accId,p,{now:date,allowOverdraft:options.allowOverdraft===true});
+    if(!check.ok)throw new Error(check.code);
+  }
+  d.saldo=Math.max(0,safeFloat(d.saldo)-p);const s=store.wallet.sobres.find(x=>x.refId===id);if(s)s.acumulado=0;
+  store.movimientos.push({id:options.operationId?`payment-${encodeURIComponent(options.operationId)}`:uuid(),...(options.operationId?{operationId:options.operationId}:{}),fecha:date.toISOString(),tipo:'gasto',desc:`Abono: ${d.desc}`,monto:p,categoria:'Deuda',accountId:accId,affectsPersonal:true,debtId:d.id,debtPeriod:debtPeriodId(d,date),debtPeriodFormat:'local-v2',debtExpectedAmount:p});return commit();
 }
 export function pagarRecurrente(id){const g=store.gastosFijosMensuales.find(x=>x.id===id);if(!g)return store;const monto=requirePositive(g.monto);store.movimientos.push({id:uuid(),fecha:new Date().toISOString(),tipo:'gasto',desc:g.desc,monto,categoria:g.categoria,accountId:PERSONAL_ACCOUNT_ID,affectsPersonal:true});const s=store.wallet.sobres.find(x=>x.refId===id);if(s)s.acumulado=Math.max(0,safeFloat(s.acumulado)-monto);return commit();}
 export function nuevaMetaAhorro(desc,monto){return nuevoGasto(desc,monto,'Ahorro','Unico');}
@@ -209,4 +296,4 @@ export function agregarIngredienteProducto(productId,ingredientId,cantidad){cons
 export function costoProducto(productId){const p=store.business.products.find(x=>x.id===productId);if(!p)return 0;return p.recipe.reduce((sum,r)=>sum+safeFloat(r.qty)*safeFloat(store.business.ingredients.find(i=>i.id===r.ingredientId)?.costPerUnit),0);}
 export function registrarVentaProducto(productId,cantidad=1,sourceId=null){const p=store.business.products.find(x=>x.id===productId&&x.active);if(!p)throw new Error('PRODUCTO_NO_ENCONTRADO');const q=requirePositive(cantidad,'CANTIDAD_INVALIDA'),source=fuenteById(sourceId)||store.workSources.find(s=>sourceUsable(s)&&s.kind==='business'),total=safeFloat(p.salePrice)*q,fecha=new Date().toISOString();store.business.sales.push({id:uuid(),fecha,productId:p.id,qty:q,total,sourceId:source?.id||null,unitCost:costoProducto(p.id)});store.movimientos.push({id:uuid(),fecha,tipo:'ingreso',desc:`Venta · ${p.name}`,monto:total,categoria:'Ventas',sourceId:source?.id||null,fuente:source?.id||'business',accountId:PERSONAL_ACCOUNT_ID,affectsPersonal:true});return commit();}
 
-export function restaurar(json){let x;try{x=JSON.parse(json);}catch{throw new Error('BACKUP_INVALIDO');}if(!x||typeof x!=='object'||Array.isArray(x))throw new Error('BACKUP_INVALIDO');const hasKnownData=['movimientos','turnos','deudas','wallet','parametros','ingresosFijos','profile','workSources'].some(k=>Object.prototype.hasOwnProperty.call(x,k));if(!hasKnownData)throw new Error('BACKUP_INVALIDO');if(unreadableStorage!==null){localStorage.setItem(`${STORAGE_KEY}_unreadable_${Date.now()}`,unreadableStorage);unreadableStorage=null;}const sources=migrateWorkSources(x),profile=migrateProfile(x,sources),accounts=migrateAccounts(x,sources);store={...structuredClone(INITIAL_STATE),...x,profile,workSources:sources,accounts,assets:Array.isArray(x.assets)?x.assets:[],parametros:{...INITIAL_STATE.parametros,...(x.parametros||{})},wallet:{...INITIAL_STATE.wallet,...(x.wallet||{})},categoriasPersonalizadas:{...INITIAL_STATE.categoriasPersonalizadas,...(x.categoriasPersonalizadas||{})},ingresosFijos:migrateFixedIncome(x.ingresosFijos),turnos:migrateTurns(x.turnos,sources),movimientos:migrateMovements(x.movimientos),fondosCombustibleEmpresa:Array.isArray(x.fondosCombustibleEmpresa)?x.fondosCombustibleEmpresa:[],business:normalizeBusiness(x.business),activeActivity:x.activeActivity||x.turnoActivo||null,turnoActivo:x.turnoActivo||x.activeActivity||null};lastFinancialSignature=null;const result=commit();lastFinancialSignature=realFinancialSignature(store);return result;}
+export function restaurar(json){let x;try{x=JSON.parse(json);}catch{throw new Error('BACKUP_INVALIDO');}if(!x||typeof x!=='object'||Array.isArray(x))throw new Error('BACKUP_INVALIDO');const hasKnownData=['movimientos','turnos','deudas','wallet','parametros','ingresosFijos','profile','workSources'].some(k=>Object.prototype.hasOwnProperty.call(x,k));if(!hasKnownData)throw new Error('BACKUP_INVALIDO');if(unreadableStorage!==null){localStorage.setItem(`${STORAGE_KEY}_unreadable_${Date.now()}`,unreadableStorage);unreadableStorage=null;}const sources=migrateWorkSources(x),profile=migrateProfile(x,sources),accounts=migrateAccounts(x,sources);store={...structuredClone(INITIAL_STATE),...x,profile,workSources:sources,accounts,assets:Array.isArray(x.assets)?x.assets:[],parametros:{...INITIAL_STATE.parametros,...(x.parametros||{})},wallet:{...INITIAL_STATE.wallet,...(x.wallet||{})},categoriasPersonalizadas:{...INITIAL_STATE.categoriasPersonalizadas,...(x.categoriasPersonalizadas||{})},ingresosFijos:migrateFixedIncome(x.ingresosFijos),turnos:migrateTurns(x.turnos,sources),movimientos:migrateMovements(x.movimientos),fondosCombustibleEmpresa:Array.isArray(x.fondosCombustibleEmpresa)?x.fondosCombustibleEmpresa:[],business:normalizeBusiness(x.business),activeActivity:x.activeActivity||x.turnoActivo||null,turnoActivo:x.turnoActivo||x.activeActivity||null};localStorageRev=Math.max(localStorageRev,readDiskRevision(),Number(x._tabRevision)||0);lastFinancialSignature=null;const result=commit();lastFinancialSignature=realFinancialSignature(store);return result;}
