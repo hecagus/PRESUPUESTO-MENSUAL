@@ -121,3 +121,47 @@ test('Fase 7 · todas las pantallas principales cumplen landmarks, idioma y ARIA
     }
   }
 });
+
+test('Auditoría en vivo · errores en modal no cierran el formulario ni borran lo escrito', () => {
+  resetState();
+  Modal.show('Nueva cuenta', [{ label: 'Nombre', key: 'n', value: '   ' }], () => 'Escribe un nombre válido.');
+  const input = document.querySelector('#modalBody [data-k="n"]');
+  input.value = '   ';
+  document.getElementById('modalConfirm').click();
+  assert.equal(document.getElementById('appModal').style.display, 'flex', 'El modal debe seguir abierto tras error');
+  assert.equal(document.getElementById('modalError').textContent, 'Escribe un nombre válido.');
+  assert.equal(document.querySelector('#modalBody [data-k="n"]').value, '   ');
+  document.getElementById('modalCancel').click();
+  assert.equal(document.getElementById('appModal').style.display, 'none');
+});
+
+test('Auditoría en vivo · tope MAX_MONEY, cuenta en pago de Hogar, período laboral cubierto y tema oscuro', async () => {
+  resetState();
+  const Accounts = await import('../js/15_accounts_engine.js');
+  const Charts = await import('../js/04_charts.js');
+
+  // Tope de montos ($999,999,999,999 rechazado)
+  assert.throws(() => Accounts.recordUniversalMovement({ type: 'expense', description: 'Excesivo', amount: 999999999999, accountId: 'acct-personal' }), /MONTO_INVALIDO/);
+  assert.throws(() => Data.nuevaDeuda('Excesiva', 999999999999, 1000, 'Mensual', 15), /TOTAL_INVALIDO/);
+  assert.throws(() => Home.createHouseholdExpense({ name: 'Excesivo', amount: 999999999999, kind: 'budget', frequency: 'monthly' }), /MONTO_INVALIDO/);
+
+  // Pago de Hogar permite elegir cuenta personal específica
+  const bank = Accounts.createPersonalAccount({ name: 'BBVA', type: 'bank' });
+  Accounts.transferBetweenAccounts({ fromAccountId: 'acct-personal', toAccountId: bank.id, amount: 3000 });
+  const rent = Home.createHouseholdExpense({ name: 'Renta', amount: 2000, category: 'Vivienda', kind: 'obligation', frequency: 'monthly' });
+  Home.recordHouseholdExpense(rent.id, 2000, Date.now(), { accountId: bank.id });
+  assert.equal(Accounts.accountBalance(bank.id), 1000);
+  assert.equal(Accounts.accountBalance('acct-personal'), 7000);
+
+  // Ingreso vinculado a empleo de pago fijo marca el período como cubierto
+  Data.crearFuenteTrabajo({ name: 'Oficina', kind: 'employment', compensation: 'monthly', trackTime: true });
+  const job = Data.getState().workSources.at(-1);
+  Accounts.recordUniversalMovement({ type: 'income', description: 'Nómina', amount: 12000, accountId: 'acct-personal', sourceId: job.id });
+  assert.equal(Charts.resumenPeriodoFuente(Data.getState(), job.id).pagado, true);
+
+  // Sin fondos blancos fijos #f8fafc en Cuentas (metas) ni Actividad
+  const savingsUI = await readFile(new URL('../js/12_savings_ui.js', import.meta.url), 'utf8');
+  const adminHtml = await readFile(new URL('../admin.html', import.meta.url), 'utf8');
+  assert.doesNotMatch(savingsUI, /background:#f8fafc/i);
+  assert.doesNotMatch(adminHtml, /background:#f8fafc/i);
+});

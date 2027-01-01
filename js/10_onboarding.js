@@ -139,7 +139,18 @@ function showStep(){
 }
 
 function validateStep(){
-  if(step===1){syncDrafts();const incomplete=sourceDrafts.some(s=>s.status!=='ended'&&!s.name);if(incomplete){alert('Pon un nombre a cada fuente o quita el borrador que no necesites.');return false;}}
+  if(step===1){
+    syncDrafts();
+    let err=$('sourcesSetupError');
+    if(!err){err=document.createElement('p');err.id='sourcesSetupError';err.className='living-error';err.setAttribute('role','alert');$('sourceEditors')?.parentElement?.append(err);}
+    const incomplete=sourceDrafts.some(s=>s.status!=='ended'&&!s.name);
+    if(incomplete){
+      err.textContent='Pon un nombre a cada fuente o quita el borrador que no necesites.';
+      $('sourceEditors')?.querySelector('.source-name')?.focus?.();
+      return false;
+    }
+    err.textContent='';
+  }
   if(step===3){try{validateLivingSetup(livingValues());}catch(error){$('livingSetupError').textContent=error.message;return false;}}
   return true;
 }

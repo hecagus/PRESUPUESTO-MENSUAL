@@ -73,7 +73,7 @@ test('Fase 6 · rendimiento por hora exige duración mínima y evita millones po
 
 test('Fase 6 · finalizar jornada sin campos no abre formulario vacío', async () => {
   const initSrc = await readFile(new URL('../js/05_init.js', import.meta.url), 'utf8');
-  assert.match(initSrc, /if\(!fields\.length\)\{[\s\S]*confirm\(`¿Finalizar jornada de \$\{source\.name\}/);
+  assert.match(initSrc, /if\(!fields\.length\)\{[\s\S]*Modal\.confirm\(`Finalizar · \$\{source\.name\}`/);
 });
 
 test('Fase 6 · #todayActivityZone refleja movimientos reales de hoy y excluye anulados', () => {
@@ -123,10 +123,15 @@ test('Fase 4 · edición, anulación y deshacer en Historial conservan trazabili
   assert.equal(storedAfterEdit.auditLog[0].before.desc, 'Comida');
   assert.match(document.getElementById('tablaBody').textContent, /Editado/);
 
-  // Anular desde Historial -> revierte saldo y presupuesto conservando el registro
+  // Anular desde Historial (diálogo DOM sin window.confirm) -> revierte saldo y presupuesto conservando el registro
   const voidBtn = document.querySelector(`[data-history-action="void"][data-id="${move.id}"]`);
   assert.ok(voidBtn);
   voidBtn.click();
+  const voidDialog = document.querySelector('dialog.quick-entry-dialog');
+  assert.ok(voidDialog, 'Debe abrir diálogo DOM de confirmación de anulación');
+  voidDialog.querySelector('#voidMoveReason').value = 'Compra duplicada';
+  voidDialog.querySelector('form').dispatchEvent(new dom.window.Event('submit', { bubbles: true, cancelable: true }));
+  assert.equal(document.querySelector('dialog.quick-entry-dialog'), null);
 
   assert.equal(Accounts.personalCashTotal(), 10000);
   assert.equal(Home.householdBudgetStatus().find(x => x.item.id === budget.id).spent, 0);

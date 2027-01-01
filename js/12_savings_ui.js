@@ -31,7 +31,7 @@ function sourceAdvice(capacity){
     return `<div style="display:flex;justify-content:space-between;gap:8px"><span>${escapeHtml(s.name)}</span><small>${s.suggested>0?`podrías apartar ${fmtMoney(s.suggested)}`:`generó ${fmtMoney(s.income)}`}</small></div>`;
   }).join('');
   const general=capacity.suggestedNow>0?`<div style="margin-top:7px"><strong>💡 Sugerencia para ahorrar hoy: ${fmtMoney(capacity.suggestedNow)}</strong></div>`:'<div style="margin-top:7px"><small>No hay dinero disponible para ahorrar hoy después de pagos exigibles y lo que debes reservar.</small></div>';
-  return `<div style="margin-top:10px;padding:10px;background:#f8fafc;border-radius:10px">${rows}${general}</div>`;
+  return `<div style="margin-top:10px;padding:10px;background:var(--surface-soft);border:1px solid var(--border);border-radius:10px">${rows}${general}</div>`;
 }
 
 export function renderSavingsGoalsUI(){

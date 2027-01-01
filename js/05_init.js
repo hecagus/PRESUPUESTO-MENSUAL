@@ -57,7 +57,8 @@ const ERROR_MESSAGES={
 };
 
 const emitChange=()=>document.dispatchEvent(new CustomEvent('budget:data-changed'));
-const safe=fn=>{try{fn();runAutomationEngine();refresh();emitChange();}catch(e){console.error(e);alert(ERROR_MESSAGES[e.message]||'No se pudo completar la operación.');}};
+const modalOpen=()=>Boolean($('appModal')&&$('appModal').style.display==='flex');
+const safe=fn=>{try{fn();runAutomationEngine();refresh();emitChange();return true;}catch(e){console.error(e);const msg=ERROR_MESSAGES[e.message]||'No se pudo completar la operación.';if(modalOpen())return msg;alert(msg);return false;}};
 const sourceUsable=s=>s.active!==false&&s.status!=='paused'&&s.status!=='ended';
 
 function finishActive(){
@@ -66,7 +67,7 @@ function finishActive(){
   if(!fields.length){
     const elapsedMin=Math.max(1,Math.round(Math.max(0,Date.now()-(Number(active.inicio)||0))/60000));
     const elapsedLabel=elapsedMin>=60?`${Math.floor(elapsedMin/60)} h ${elapsedMin%60} min`:`${elapsedMin} min`;
-    if(confirm(`¿Finalizar jornada de ${source.name} (${elapsedLabel})?`))safe(()=>Data.finalizarActividad({}));
+    Modal.confirm(`Finalizar · ${source.name}`,`¿Finalizar jornada de ${source.name} (${elapsedLabel})?`,()=>safe(()=>Data.finalizarActividad({})),{confirmLabel:'Finalizar jornada'});
     return;
   }
   Modal.show(`Finalizar · ${source.name}`,fields,d=>safe(()=>Data.finalizarActividad({kmFinal:d.k,income:d.g})));
@@ -91,10 +92,17 @@ function initAdminEvents(){
   $('btnGastoHogar')?.addEventListener('click',()=>{location.href='home.html';});
   initOperatingCostEvents(safe);
   $('btnDeudaNueva')?.addEventListener('click',()=>Modal.show('Nueva deuda',[{label:'Nombre',key:'d',required:true},{label:'Total',key:'t',type:'number',min:0.01,required:true},{label:'Cuota',key:'c',type:'number',min:0.01,required:true},{label:'Plan de pago',key:'f',type:'select',options:['Unico','Semanal','Quincenal','Mensual'].map(x=>({val:x,txt:x==='Unico'?'Una sola vez':x}))},{label:'Día de pago / vencimiento',key:'dp',type:'number',min:1,max:31,step:1,value:1}],d=>safe(()=>Data.nuevaDeuda(d.d,d.t,d.c,d.f,d.dp))));
-  $('btnAbonoCuota')?.addEventListener('click',()=>{const id=$('abonoDeudaSelect')?.value;if(!id)return alert('Selecciona una deuda.');if(confirm('¿Confirmar abono?')){const operationId=uuid();safe(()=>Data.abonarDeuda(id,Date.now(),{operationId}));}});
+  $('btnAbonoCuota')?.addEventListener('click',()=>{
+    const id=$('abonoDeudaSelect')?.value;
+    if(!id){Modal.confirm('Selecciona una deuda','Elige primero una deuda de la lista antes de registrar un abono.',()=>true,{confirmLabel:'Entendido'});return;}
+    const debt=(Data.getState().deudas||[]).find(x=>x.id===id);
+    const amount=debt?Math.min(Number(debt.montoCuota)||0,Number(debt.saldo)||0):0;
+    const operationId=uuid();
+    Modal.confirm('Confirmar abono',`¿Registrar abono de $${amount.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2})} para ${debt?.desc||'esta deuda'}?`,()=>safe(()=>Data.abonarDeuda(id,Date.now(),{operationId})),{confirmLabel:'Registrar abono'});
+  });
   $('btnConfigKM')?.addEventListener('click',()=>{if(Data.getState().parametros.kmInicialConfigurado)return alert('El kilometraje ya se gestiona con tus actividades.');Modal.show('Configurar kilometraje',[{label:'KM actuales',key:'k',type:'number'}],d=>safe(()=>Data.configurarKM(d.k)));});
   $('btnExportJSON')?.addEventListener('click',async()=>{const json=JSON.stringify(Data.getState(),null,2);try{await navigator.clipboard.writeText(json);alert('Respaldo copiado.');}catch{const blob=new Blob([json],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=`hecagus-finance-${new Date().toISOString().slice(0,10)}.json`;a.click();URL.revokeObjectURL(url);alert('Respaldo descargado.');}});
-  $('btnRestoreBackup')?.addEventListener('click',()=>Modal.show('Restaurar respaldo',[{label:'JSON',key:'j'}],d=>{if(!confirm('Esto reemplazará los datos actuales. ¿Continuar?'))return;safe(()=>Data.restaurar(d.j));}));
+  $('btnRestoreBackup')?.addEventListener('click',()=>Modal.show('Restaurar respaldo',[{label:'JSON',key:'j'}],d=>safe(()=>Data.restaurar(d.j)),{confirmLabel:'Restaurar respaldo',description:'Esto reemplazará los datos actuales con el respaldo pegado.'}));
 }
 
 function initGlobalEvents(){

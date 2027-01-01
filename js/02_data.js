@@ -44,7 +44,8 @@ export function saveData(){
 }
 
 const requireText=(value,code='DESCRIPCION_INVALIDA')=>{const text=String(value??'').trim();if(!text)throw new Error(code);return text;};
-const requirePositive=(value,code='MONTO_INVALIDO')=>{const n=safeFloat(value);if(!(n>0))throw new Error(code);return n;};
+const MAX_MONEY=1e8;
+const requirePositive=(value,code='MONTO_INVALIDO')=>{const n=safeFloat(value);if(!(n>0)||n>MAX_MONEY)throw new Error(code);return n;};
 const sourceLabel=s=>s?.name||'Ingreso';
 const sourceStatus=s=>s?.status||((s?.active===false)?(s?.endedAt?'ended':'paused'):'active');
 const sourceUsable=s=>sourceStatus(s)==='active';
