@@ -171,7 +171,7 @@ export function registrarGasolina(litros,costo,km,pagador=null,gasolinera=''){
 export function registrarPagoJaimau(monto,fecha=Date.now()){const s=legacySource('jaimau');if(!s)throw new Error('FUENTE_NO_ENCONTRADA');return registrarPagoFuente(s.id,monto,fecha);}
 
 export function nuevoGasto(desc,monto,categoria,frecuencia){const d=requireText(desc),m=requirePositive(monto),id=uuid();if(frecuencia!=='Unico'||categoria==='Ahorro')store.gastosFijosMensuales.push({id,desc:d,monto:m,categoria,frecuencia});if(frecuencia==='Unico'&&categoria!=='Ahorro')store.movimientos.push({id,fecha:new Date().toISOString(),tipo:'gasto',desc:d,monto:m,categoria,accountId:PERSONAL_ACCOUNT_ID,affectsPersonal:true});return commit();}
-export function nuevaDeuda(desc,total,cuota,frecuencia,diaPago){const d=requireText(desc),t=requirePositive(total,'TOTAL_INVALIDO'),c=requirePositive(cuota,'CUOTA_INVALIDA');store.deudas.push({id:uuid(),desc:d,montoTotal:t,montoCuota:c,frecuencia,diaPago,saldo:t,creadaEn:new Date().toISOString()});return commit();}
+export function nuevaDeuda(desc,total,cuota,frecuencia,diaPago){const d=requireText(desc),t=requirePositive(total,'TOTAL_INVALIDO'),c=requirePositive(cuota,'CUOTA_INVALIDA');if(c>t+0.005)throw new Error('CUOTA_MAYOR_TOTAL');store.deudas.push({id:uuid(),desc:d,montoTotal:t,montoCuota:c,frecuencia,diaPago,saldo:t,creadaEn:new Date().toISOString()});return commit();}
 export function abonarDeuda(id,fecha=Date.now(),options={}){
   const existing=options.operationId&&store.movimientos.find(m=>m.operationId===options.operationId);
   if(existing){if(existing.debtId!==id)throw new Error('OPERACION_INCOMPATIBLE');return store;}

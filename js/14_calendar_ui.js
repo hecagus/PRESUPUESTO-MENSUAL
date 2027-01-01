@@ -17,13 +17,15 @@ const planningEvents=context=>{
   return upcomingFinancialEvents({days:context.scenario.days,now:context.now}).map(e=>projected.get(e.id)||e);
 };
 
+const availabilityBreakdownMarkup=pos=>`<div class="grid-2" style="margin-top:10px;padding-top:10px;border-top:1px solid #e2e8f0"><div><small>🔒 Dinero comprometido</small><strong style="display:block">${fmtMoney(pos.committed)}</strong></div><div><small>🛡️ Dinero que debes reservar</small><strong style="display:block">${fmtMoney(pos.planningReserve)}</strong></div><div><small>💎 Dinero disponible para ahorrar</small><strong style="display:block">${fmtMoney(pos.savingsAvailableNow)}</strong></div><div><small>🟢 Dinero realmente libre</small><strong style="display:block;color:${pos.free<0?'var(--danger)':'#16a34a'}">${fmtMoney(pos.free)}</strong></div></div>`;
+
 export function renderFinancialPositionPanel(){
   if(!$('mainSummaryValue'))return;
   ensureFinancialLife();
   const now=new Date(),pos=financialPosition(now),state=getState();
   $('mainSummaryValue').textContent=fmtMoney(pos.availableToday);
   if($('mainSummarySub'))$('mainSummarySub').textContent=pos.availableToday<0?'Tu efectivo no cubre las metas reservadas y los pagos exigibles hoy.':'Después de metas y pagos exigibles hoy; antes de pagos futuros y presupuestos.';
-  if($('financialPositionZone'))$('financialPositionZone').innerHTML=todayPositionMarkup(pos)+(pos.planningReserve>0?`<small style="display:block;margin-top:8px;color:var(--text-sec)">Para apartar hoy: ${fmtMoney(pos.savingsAvailableNow)} · presupuestos, reservas y transporte protegidos: ${fmtMoney(pos.planningReserve)}.</small>`:'');
+  if($('financialPositionZone'))$('financialPositionZone').innerHTML=todayPositionMarkup(pos)+availabilityBreakdownMarkup(pos);
 
   const zone=$('sourceSummaryZone');
   if(zone)for(const source of(state.workSources||[]).filter(s=>s.active!==false&&s.status!=='ended'&&s.status!=='paused')){
