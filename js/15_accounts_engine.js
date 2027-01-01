@@ -1,7 +1,7 @@
 /* v2.3.0 - Cuentas reales, transferencias y movimientos universales. */
 import { safeFloat, uuid, ACCOUNT_TYPES, periodIdFor } from './01_consts_utils.js';
 import { getState, saveData, sanearDatos } from './02_data.js';
-import { personalCash, actualPaymentDate, accountLedgerBalance } from './domain/financial-rules.js';
+import { personalCash, actualPaymentDate, accountLedgerBalance, evaluateAccountOutflow } from './domain/financial-rules.js';
 
 const EPS=0.005;
 const MAX_MONEY=1e8;
@@ -10,11 +10,14 @@ const text=(value,code='DESCRIPCION_INVALIDA')=>{const v=String(value??'').trim(
 const positive=(value,code='MONTO_INVALIDO')=>{const n=safeFloat(value);if(!(n>0)||n>MAX_MONEY)throw new Error(code);return n;};
 
 function normalizeAccount(a){
+  const type=ACCOUNT_TYPES[a?.type]?a.type:(a?.ownership==='third_party'?'third_party':'cash');
+  const limit=type==='credit'?Math.max(0,safeFloat(a?.creditLimit)):0;
   return {
     ...a,
     name:String(a?.name||'Cuenta').trim()||'Cuenta',
-    type:ACCOUNT_TYPES[a?.type]?a.type:(a?.ownership==='third_party'?'third_party':'cash'),
+    type,
     ownership:a?.ownership==='third_party'?'third_party':'personal',
+    ...(type==='credit'?{creditLimit:limit}:{}),
     active:a?.active!==false,
     createdAt:a?.createdAt||null
   };
@@ -41,13 +44,20 @@ export function accountBalance(accountId,now=new Date()){
   ensureAccountsEngine();return accountLedgerBalance(getState(),accountId,now);
 }
 
+export function checkAccountOutflow(accountId,amount,{now=new Date(),allowOverdraft=false}={}){
+  ensureAccountsEngine();return evaluateAccountOutflow(getState(),accountId,amount,{now,allowOverdraft});
+}
+
 export function personalCashTotal(now=new Date()){ensureAccountsEngine();return personalCash(getState(),now);}
 
-export function createPersonalAccount({name,type='bank'}={}){
+export function createPersonalAccount({name,type='bank',creditLimit=0}={}){
   ensureAccountsEngine();const state=getState();
   const n=text(name,'NOMBRE_INVALIDO');
   if(state.accounts.some(a=>a.ownership!=='third_party'&&a.name.toLowerCase()===n.toLowerCase()))throw new Error('CUENTA_DUPLICADA');
-  const account={id:uuid(),name:n,type:ACCOUNT_TYPES[type]&&type!=='third_party'?type:'bank',ownership:'personal',active:true,createdAt:new Date().toISOString()};
+  const resolvedType=ACCOUNT_TYPES[type]&&type!=='third_party'?type:'bank';
+  const limit=resolvedType==='credit'?Math.max(0,safeFloat(creditLimit)):0;
+  if(resolvedType==='credit'&&limit>MAX_MONEY)throw new Error('MONTO_INVALIDO');
+  const account={id:uuid(),name:n,type:resolvedType,ownership:'personal',...(resolvedType==='credit'?{creditLimit:limit}:{}),active:true,createdAt:new Date().toISOString()};
   state.accounts.push(account);saveData();return account;
 }
 
@@ -59,7 +69,7 @@ export function setAccountActive(accountId,active){
   account.active=Boolean(active);saveData();return account;
 }
 
-export function recordUniversalMovement({type,description,amount,accountId,category='Otros',sourceId=null,householdExpenseId=null,tags=[],date=new Date(),operatingPayment=null,operationId=null}={}){
+export function recordUniversalMovement({type,description,amount,accountId,category='Otros',sourceId=null,householdExpenseId=null,tags=[],date=new Date(),operatingPayment=null,operationId=null,enforceOverdraft=false,allowOverdraft=false}={}){
   const normalizedSourceId=sourceId||null,normalizedHouseholdId=householdExpenseId||null;
   const existing=operationId&&(getState().movimientos||[]).find(m=>m.operationId===operationId);
   if(existing){
@@ -78,6 +88,11 @@ export function recordUniversalMovement({type,description,amount,accountId,categ
     if(!householdItem||householdItem.priority==='obligatory')throw new Error('GASTO_HOGAR_NO_ENCONTRADO');
   }
   const recordedDate=actualPaymentDate(date);
+  const amt=positive(amount);
+  if(tipo==='gasto'&&enforceOverdraft){
+    const check=evaluateAccountOutflow(state,accountId,amt,{now:recordedDate,allowOverdraft});
+    if(!check.ok)throw new Error(check.code);
+  }
   let periodFields={};
   if(tipo==='ingreso'&&workSource&&workSource.kind==='employment'&&['daily','weekly','biweekly','monthly'].includes(workSource.compensation)){
     const periodo=periodIdFor(workSource.compensation,recordedDate);
@@ -85,7 +100,7 @@ export function recordUniversalMovement({type,description,amount,accountId,categ
     if(!alreadyPaid)periodFields={periodo,paymentKind:'source_period'};
   }
   const movement={
-    id:operationId?`payment-${encodeURIComponent(operationId)}`:uuid(),...(operationId?{operationId}:{}),fecha:recordedDate.toISOString(),tipo,desc:text(description),monto:positive(amount),categoria:String(category||householdItem?.category||'Otros'),
+    id:operationId?`payment-${encodeURIComponent(operationId)}`:uuid(),...(operationId?{operationId}:{}),fecha:recordedDate.toISOString(),tipo,desc:text(description),monto:amt,categoria:String(category||householdItem?.category||'Otros'),
     sourceId:normalizedSourceId,fuente:normalizedSourceId||'personal',accountId,affectsPersonal:true,movementKind:'universal',
     ...periodFields,
     ...(householdItem?{householdExpenseId:householdItem.id}:{}),

@@ -117,8 +117,33 @@ export function sourceObservedTotals(state, sourceId, start, now) {
   return {income, costs, net:income - costs};
 }
 
+export function evaluateAccountOutflow(state, accountId, amount, { now = new Date(), allowOverdraft = false } = {}) {
+  const account = (state.accounts || []).find(a => a.id === accountId && a.ownership !== 'third_party' && a.active !== false);
+  if (!account) return { ok: false, code: 'CUENTA_NO_ENCONTRADA', balance: 0, projected: -money(amount), account: null };
+  const balance = accountLedgerBalance(state, accountId, now);
+  const out = money(amount);
+  const projected = balance - out;
+  if (account.type === 'credit') {
+    const limit = Math.max(0, money(account.creditLimit));
+    const available = limit > 0 ? limit + balance : Infinity;
+    if (limit > 0 && projected < -limit - 0.005) {
+      return { ok: false, code: 'LIMITE_CREDITO_EXCEDIDO', balance, available, projected, creditLimit: limit, account };
+    }
+    return { ok: true, balance, available, projected, creditLimit: limit, account };
+  }
+  if (account.type === 'cash') {
+    if (projected < -0.005) return { ok: false, code: 'SALDO_EFECTIVO_INSUFICIENTE', balance, projected, account };
+    return { ok: true, balance, projected, account };
+  }
+  if (projected < -0.005 && !allowOverdraft) {
+    return { ok: false, code: 'CONFIRMAR_SOBREGIRO', needsConfirmation: true, balance, projected, account };
+  }
+  return { ok: true, overdraft: projected < -0.005, balance, projected, account };
+}
+
 export function debtOutstanding(state, debt, now = new Date()) {
-  const laterPayments = (state.movimientos || []).filter(m => m.debtId === debt.id && m.tipo === 'gasto' && new Date(m.fecha) > now).reduce((sum,m) => sum + money(m.monto),0);
+  if (!debt || debt.archived === true || debt.active === false) return 0;
+  const laterPayments = (state.movimientos || []).filter(m => m.debtId === debt.id && m.tipo === 'gasto' && !m.voided && new Date(m.fecha) > now).reduce((sum,m) => sum + money(m.monto),0);
   return Math.max(0, money(debt.saldo) + laterPayments);
 }
 
@@ -183,8 +208,17 @@ export function latestIncomeDueDate(source,now=new Date()){
   today.setHours(12);return today;
 }
 
+export function declaredExpectedMonthly(source) {
+  if (!source || !source.incomeExpectationMode || source.incomeExpectationMode === 'unknown') return 0;
+  const val = money(source.expectedMonthlyIncome);
+  return val > 0 ? val : 0;
+}
+
 export function fixedIncomeEstimate(state, source, now = new Date()) {
-  if (!['daily','weekly','biweekly','monthly'].includes(source?.compensation)) return {amount:0, monthly:0, available:false, periods:0};
+  const declaredMonthly = declaredExpectedMonthly(source);
+  if (!['daily','weekly','biweekly','monthly'].includes(source?.compensation)) {
+    return {amount:0, monthly:0, available:false, periods:0, expectedMonthly:declaredMonthly, observedMonthly:0};
+  }
   const cutoff = new Date(now); cutoff.setDate(cutoff.getDate() - 180);
   const rows = (state.movimientos || []).filter(m => m.sourceId === source.id && m.tipo === 'ingreso' &&
     m.categoria !== 'Sistema' && isPersonalMovement(state, m) && inObservedPeriod(m.fecha, cutoff, now));
@@ -197,7 +231,16 @@ export function fixedIncomeEstimate(state, source, now = new Date()) {
   }
   const sample = [...periods.values()].sort((a,b) => b.date - a.date).slice(0, source.compensation === 'weekly' ? 8 : source.compensation === 'biweekly' ? 6 : 4);
   const amount = sample.length ? sample.reduce((sum,p) => sum + p.amount, 0) / sample.length : 0;
-  return {amount, monthly:monthlyAmount(amount, source.compensation, now), available:sample.length > 0, periods:sample.length, basis:'paid_period_average'};
+  const observedMonthly = monthlyAmount(amount, source.compensation, now);
+  if (!sample.length && declaredMonthly > 0) {
+    const factor = monthlyAmount(1, source.compensation, now) || 1;
+    return {amount:declaredMonthly / factor, monthly:declaredMonthly, available:true, periods:0, basis:'declared_expected', expectedMonthly:declaredMonthly, observedMonthly:0};
+  }
+  if (sample.length === 1 && declaredMonthly > 0 && observedMonthly < declaredMonthly * 0.5) {
+    const factor = monthlyAmount(1, source.compensation, now) || 1;
+    return {amount:declaredMonthly / factor, monthly:declaredMonthly, available:true, periods:1, basis:'declared_with_partial_history', expectedMonthly:declaredMonthly, observedMonthly};
+  }
+  return {amount, monthly:observedMonthly, available:sample.length > 0, periods:sample.length, basis:'paid_period_average', expectedMonthly:declaredMonthly, observedMonthly};
 }
 
 export function variableIncomeSample(state, source, now = new Date()) {
@@ -222,13 +265,17 @@ export function monthlyIncomeProjection(state, now = new Date(), {includeVariabl
   const sources = (state.workSources || []).filter(s => s.active !== false && !['paused','ended'].includes(s.status)).map(source => {
     const fixed = fixedIncomeEstimate(state, source, now);
     const variable = ['per_shift','variable','per_project','per_sale'].includes(source.compensation) ? variableIncomeSample(state, source, now) : null;
-    return {sourceId:source.id, name:source.name, compensation:source.compensation, fixed, variable};
+    const expectedMonthly = declaredExpectedMonthly(source);
+    return {sourceId:source.id, name:source.name, compensation:source.compensation, incomeExpectationMode:source.incomeExpectationMode||'unknown', expectedMonthly, fixed, variable};
   });
   const fixed = sources.reduce((sum,s) => sum + s.fixed.monthly,0);
-  const variable = sources.reduce((sum,s) => sum + (s.variable?.monthly || 0),0);
-  return {fixed, variable, total:fixed + (includeVariable ? variable : 0), includeVariable, sources,
-    available:sources.some(s => s.fixed.available || (includeVariable && s.variable?.available)),
-    insufficientSources:sources.filter(s => !(s.fixed.available || s.variable?.available)).map(s => s.sourceId)};
+  const variable = sources.reduce((sum,s) => sum + (s.variable?.available ? s.variable.monthly : 0),0);
+  const declaredExpected = sources.reduce((sum,s) => sum + s.expectedMonthly,0);
+  const declaredVariableFallback = sources.reduce((sum,s) => sum + (s.variable && !s.variable.available && s.expectedMonthly > 0 ? s.expectedMonthly : 0),0);
+  const total = fixed + (includeVariable ? variable + declaredVariableFallback : 0);
+  return {fixed, variable, declaredExpected, total, includeVariable, sources,
+    available:sources.some(s => s.fixed.available || (includeVariable && (s.variable?.available || (s.variable && s.expectedMonthly > 0)))),
+    insufficientSources:sources.filter(s => !(s.fixed.available || s.variable?.available || s.expectedMonthly > 0)).map(s => s.sourceId)};
 }
 
 export function observedTotals(state, now = new Date(), days = 90) {

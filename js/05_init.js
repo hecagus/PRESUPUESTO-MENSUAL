@@ -13,6 +13,7 @@ import { showFuelModal } from './ui/fuel.js';
 import {showSourcePayment,showIncomePeriodCorrection} from './ui/source-payments.js';
 import { runAutomationEngine } from './17_automation_engine.js';
 import { ensureFinancialPlatform, renderFinancialPlatform, initFinancialPlatformEvents } from './19_platform_ui.js';
+import { getPersonalAccounts, accountBalance } from './15_accounts_engine.js';
 import { renderHome, initHomeEvents } from './22_home_ui.js';
 import { renderActivityInsights } from './25_activity_insights.js';
 import { initFinancialIntelligence,renderFinancialIntelligence } from './32_financial_intelligence_ui.js';
@@ -47,7 +48,7 @@ const ERROR_MESSAGES={
   PAGOS_OPERATIVOS_CAMBIARON:'Los pagos cambiaron mientras revisabas la corrección. Vuelve a abrirla para comprobar las fechas y el total.',
   KM_MENOR:'⛔ El kilometraje no puede ser menor al anterior.',KM_INVALIDO:'Ingresa un kilometraje válido mayor a 0.',SALDO_INVALIDO:'El saldo inicial no puede ser negativo.',MONTO_INVALIDO:'Ingresa un monto mayor a 0.',
   LITROS_INVALIDOS:'Ingresa una cantidad de litros mayor a 0.',GANANCIA_INVALIDA:'La ganancia no puede ser negativa.',DESCRIPCION_INVALIDA:'Escribe una descripción.',NOMBRE_INVALIDO:'Escribe un nombre válido.',TOTAL_INVALIDO:'El total de la deuda debe ser mayor a 0.',
-  CUOTA_INVALIDA:'La cuota debe ser mayor a 0.',CUOTA_MAYOR_TOTAL:'La cuota no puede ser mayor al total de la deuda.',DIA_PAGO_INVALIDO:'El día de pago debe estar dentro del rango válido (1–7 semanal, 1–31 mensual).',TURNO_NO_ACTIVO:'No hay una actividad activa para finalizar.',TURNO_YA_ACTIVO:'Ya hay una actividad en curso.',FUENTE_NO_ENCONTRADA:'No se encontró esa fuente de ingreso.',ORIGEN_COMBUSTIBLE_REQUERIDO:'Selecciona de dónde se pagó el combustible.',
+  CUOTA_INVALIDA:'La cuota debe ser mayor a 0.',CUOTA_MAYOR_TOTAL:'La cuota no puede ser mayor al total de la deuda.',DIA_PAGO_INVALIDO:'El día de pago debe estar dentro del rango válido (1–7 semanal, 1–31 mensual).',DEUDA_NO_ENCONTRADA:'No se encontró esa deuda.',DEUDA_ARCHIVADA:'Esa deuda ya está archivada.',DEUDA_CON_ABONOS:'Esta deuda ya tiene abonos registrados; archívala para conservar el historial.',TOTAL_MENOR_PAGADO:'El total no puede ser menor a lo que ya abonaste en esta deuda.',SALDO_EFECTIVO_INSUFICIENTE:'Saldo insuficiente en efectivo (no se permite saldo negativo). Cambia la cuenta de pago, registra un ingreso o concilia tu saldo en Inteligencia.',LIMITE_CREDITO_EXCEDIDO:'Este pago supera el límite disponible de la tarjeta de crédito.',CONFLICTO_PESTANA:'Otra pestaña guardó cambios más recientes. Recarga antes de continuar.',TURNO_NO_ACTIVO:'No hay una actividad activa para finalizar.',TURNO_YA_ACTIVO:'Ya hay una actividad en curso.',FUENTE_NO_ENCONTRADA:'No se encontró esa fuente de ingreso.',ORIGEN_COMBUSTIBLE_REQUERIDO:'Selecciona de dónde se pagó el combustible.',
   CUENTA_COMBUSTIBLE_REQUERIDA:'Selecciona con qué pagaste el combustible.',
   FONDO_NO_APLICA:'Esa fuente no usa fondos de empresa.',BACKUP_INVALIDO:'El respaldo no es un JSON válido de esta aplicación.',COBRO_DUPLICADO:'Ya existe un cobro registrado para este periodo.',RECETA_INVALIDA:'Selecciona un ingrediente válido.',
   COBRO_NO_ENCONTRADO:'No se encontró el cobro.',COBRO_CAMBIO:'El cobro cambió mientras lo revisabas. Vuelve a abrir la corrección.',
@@ -87,6 +88,19 @@ function newProduct(){Modal.show('Nuevo producto',[{label:'Producto',key:'n'},{l
 function recipeItem(productId){const ingredients=Data.getState().business.ingredients;if(!ingredients.length)return alert('Primero registra al menos un ingrediente.');Modal.show('Agregar ingrediente a receta',[{label:'Ingrediente',key:'i',type:'select',options:ingredients.map(x=>({val:x.id,txt:`${x.name} · $${x.costPerUnit}/${x.unit}`}))},{label:'Cantidad usada',key:'q',type:'number'}],d=>safe(()=>Data.agregarIngredienteProducto(productId,d.i,d.q)));}
 function saleProduct(productId){Modal.show('Registrar venta',[{label:'Cantidad',key:'q',type:'number'}],d=>safe(()=>Data.registrarVentaProducto(productId,d.q)));}
 
+function editDebtModal(id){
+  const d=(Data.getState().deudas||[]).find(x=>x.id===id);if(!d)return;
+  const {paid}=Data.pagosDeuda(id);
+  const descNote=paid>0?`Ya tienes $${paid.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2})} abonados; el total editado no puede ser menor a lo ya pagado.`:'';
+  Modal.show(`Editar deuda · ${d.desc}`,[
+    {label:'Nombre',key:'d',value:d.desc,required:true},
+    {label:'Total ($)',key:'t',type:'number',min:Math.max(0.01,paid),value:d.montoTotal,required:true},
+    {label:'Cuota ($)',key:'c',type:'number',min:0.01,value:d.montoCuota,required:true},
+    {label:'Plan de pago',key:'f',type:'select',value:d.frecuencia||'Mensual',options:['Unico','Semanal','Quincenal','Mensual'].map(x=>({val:x,txt:x==='Unico'?'Una sola vez':x}))},
+    {label:'Día de pago / vencimiento',key:'dp',type:'number',min:1,max:31,step:1,value:d.diaPago||1}
+  ],v=>safe(()=>Data.editarDeuda(id,{desc:v.d,total:v.t,cuota:v.c,frecuencia:v.f,diaPago:v.dp})),{description:descNote});
+}
+
 function initAdminEvents(){
   $('btnFuel')?.addEventListener('click',fuelModal);$('btnCompanyFund')?.addEventListener('click',companyFundModal);
   $('btnGastoHogar')?.addEventListener('click',()=>{location.href='home.html';});
@@ -97,8 +111,18 @@ function initAdminEvents(){
     if(!id){Modal.confirm('Selecciona una deuda','Elige primero una deuda de la lista antes de registrar un abono.',()=>true,{confirmLabel:'Entendido'});return;}
     const debt=(Data.getState().deudas||[]).find(x=>x.id===id);
     const amount=debt?Math.min(Number(debt.montoCuota)||0,Number(debt.saldo)||0):0;
-    const operationId=uuid();
-    Modal.confirm('Confirmar abono',`¿Registrar abono de $${amount.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2})} para ${debt?.desc||'esta deuda'}?`,()=>safe(()=>Data.abonarDeuda(id,Date.now(),{operationId})),{confirmLabel:'Registrar abono'});
+    const accounts=getPersonalAccounts({activeOnly:true});
+    const fields=accounts.length>1?[{label:'Cuenta de pago',key:'accountId',type:'select',options:accounts.map(a=>({val:a.id,txt:`${a.name} · $${accountBalance(a.id).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2})}`}))}]:[];
+    const operationId=uuid();let confirmedOverdraft=false;
+    Modal.show('Confirmar abono',fields,v=>{
+      try{
+        Data.abonarDeuda(id,Date.now(),{operationId,accountId:v.accountId||accounts[0]?.id,enforceOverdraft:true,allowOverdraft:confirmedOverdraft});
+        runAutomationEngine();refresh();emitChange();return true;
+      }catch(e){
+        if(e.message==='CONFIRMAR_SOBREGIRO'){confirmedOverdraft=true;if($('modalConfirm'))$('modalConfirm').textContent='Confirmar sobregiro';return 'Esta cuenta de débito/wallet quedaría en saldo negativo. Cambia de cuenta, registra un ingreso/concilia en Inteligencia, o pulsa «Confirmar sobregiro».';}
+        return ERROR_MESSAGES[e.message]||'No se pudo registrar el abono.';
+      }
+    },{confirmLabel:'Registrar abono',description:`¿Registrar abono de $${amount.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2})} para ${debt?.desc||'esta deuda'}?`});
   });
   $('btnConfigKM')?.addEventListener('click',()=>{if(Data.getState().parametros.kmInicialConfigurado)return alert('El kilometraje ya se gestiona con tus actividades.');Modal.show('Configurar kilometraje',[{label:'KM actuales',key:'k',type:'number'}],d=>safe(()=>Data.configurarKM(d.k)));});
   $('btnExportJSON')?.addEventListener('click',async()=>{const json=JSON.stringify(Data.getState(),null,2);try{await navigator.clipboard.writeText(json);alert('Respaldo copiado.');}catch{const blob=new Blob([json],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=`hecagus-finance-${new Date().toISOString().slice(0,10)}.json`;a.click();URL.revokeObjectURL(url);alert('Respaldo descargado.');}});
@@ -111,6 +135,9 @@ function initGlobalEvents(){
 
 function initDelegation(){document.addEventListener('click',e=>{const b=e.target.closest('[data-action]');if(!b||b.disabled)return;const action=b.dataset.action,id=b.dataset.id;
   if(action==='ahorro')return Modal.show('Abonar ahorro',[{label:'Monto',key:'m',type:'number'}],d=>safe(()=>Data.abonarAhorro(id,d.m)));
+  if(action==='edit-debt')return editDebtModal(id);
+  if(action==='delete-debt'){const d=(Data.getState().deudas||[]).find(x=>x.id===id);return Modal.confirm('Eliminar deuda',`¿Eliminar «${d?.desc||'esta deuda'}»? Solo se permite cuando no tiene abonos registrados.`,()=>safe(()=>Data.eliminarDeuda(id)),{confirmLabel:'Eliminar'});}
+  if(action==='archive-debt'){const d=(Data.getState().deudas||[]).find(x=>x.id===id);return Modal.show('Archivar deuda',[{label:'Motivo (opcional)',key:'r',placeholder:'Ej. Liquidada, renegociada o cancelada'}],v=>safe(()=>Data.archivarDeuda(id,{reason:v.r})),{confirmLabel:'Archivar deuda',description:`«${d?.desc||'Esta deuda'}» dejará de aparecer como pendiente, conservando intactos todos sus abonos en Historial.`});}
   if(action==='start-source')return safe(()=>Data.iniciarActividad(id));if(action==='finish-source')return finishActive();if(action==='pay-source')return showSourcePayment(id,safe);if(action==='correct-income-period')return showIncomePeriodCorrection(id,safe);
   if(action==='new-ingredient')return newIngredient();if(action==='update-ingredient')return updateIngredient(id);if(action==='new-product')return newProduct();if(action==='recipe-item')return recipeItem(id);if(action==='sale-product')return saleProduct(id);
 });}
@@ -134,6 +161,7 @@ document.addEventListener('DOMContentLoaded',()=>{
   ensureSavingsGoals();ensureFinancialLife();ensureFinancialPlatform();
   renderBottomNav();initHistoryFilters(()=>{runAutomationEngine();refresh();emitChange();});initFinancialIntelligence();
   initExperienceUI(()=>{runAutomationEngine();refresh();emitChange();});
+  Data.initCrossTabSync(()=>{ensureSavingsGoals();ensureFinancialLife();ensureFinancialPlatform();refresh();});
   runAutomationEngine();refresh();initDelegation();initGlobalEvents();
   initSavingsGoalEvents(refresh);initFinancialPlatformEvents(refresh);
   if(document.body.dataset.page==='home')initHomeEvents(refresh);
