@@ -63,6 +63,12 @@ const sourceUsable=s=>s.active!==false&&s.status!=='paused'&&s.status!=='ended';
 function finishActive(){
   const state=Data.getState(),active=state.activeActivity;if(!active)return alert(ERROR_MESSAGES.TURNO_NO_ACTIVO);const source=Data.fuenteById(active.sourceId);if(!source)return alert(ERROR_MESSAGES.FUENTE_NO_ENCONTRADA);const fields=[];
   if(source.trackDistance)fields.push({label:'KM final',key:'k',type:'number'});if(COMPENSATIONS[source.compensation]?.captureOnActivity)fields.push({label:'Ingreso de esta actividad ($)',key:'g',type:'number'});
+  if(!fields.length){
+    const elapsedMin=Math.max(1,Math.round(Math.max(0,Date.now()-(Number(active.inicio)||0))/60000));
+    const elapsedLabel=elapsedMin>=60?`${Math.floor(elapsedMin/60)} h ${elapsedMin%60} min`:`${elapsedMin} min`;
+    if(confirm(`¿Finalizar jornada de ${source.name} (${elapsedLabel})?`))safe(()=>Data.finalizarActividad({}));
+    return;
+  }
   Modal.show(`Finalizar · ${source.name}`,fields,d=>safe(()=>Data.finalizarActividad({kmFinal:d.k,income:d.g})));
 }
 
@@ -118,7 +124,7 @@ document.addEventListener('DOMContentLoaded',()=>{
   if(!Data.getState().profile.onboarded){window.location.replace('onboarding.html');return;}
   if(showFinancialAudit(returnFromAudit)){initSync();return;}
   ensureSavingsGoals();ensureFinancialLife();ensureFinancialPlatform();
-  renderBottomNav();initHistoryFilters();initFinancialIntelligence();
+  renderBottomNav();initHistoryFilters(()=>{runAutomationEngine();refresh();emitChange();});initFinancialIntelligence();
   initExperienceUI(()=>{runAutomationEngine();refresh();emitChange();});
   runAutomationEngine();refresh();initDelegation();initGlobalEvents();
   initSavingsGoalEvents(refresh);initFinancialPlatformEvents(refresh);
