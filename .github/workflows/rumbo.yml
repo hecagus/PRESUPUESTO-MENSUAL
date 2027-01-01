@@ -1,0 +1,27 @@
+name: Rumbo
+on:
+  push:
+    branches: [main, 'feat/rumbo-*']
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  agenda:
+    name: Agenda y alertas
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test tests/rumbo.test.js
+        env:
+          TZ: America/Mexico_City
+      - run: node --test tests/rumbo.test.js
+        env:
+          TZ: UTC
