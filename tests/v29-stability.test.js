@@ -34,7 +34,7 @@ test('Actividad queda enfocada en trabajo y recupera gastos/rendimiento',async()
 });
 
 test('PWA v3 captura prompt temprano, registra SW temprano y no finge instalabilidad',async()=>{
-  const html=await read('index.html'),bootstrap=await read('js/pwa-bootstrap.js'),pwa=await read('js/08_pwa.js'),manifest=JSON.parse(await read('manifest.webmanifest')),admin=await read('admin.html'),vercel=JSON.parse(await read('vercel.json'));
+  const html=await read('index.html'),bootstrap=await read('js/pwa-bootstrap.js'),pwa=await read('js/08_pwa.js'),manifest=JSON.parse(await read('manifest.webmanifest')),admin=await read('admin.html'),deployment=await read('DEPLOYMENT.md');
   assert.match(html,/pwa-bootstrap\.js/);assert.match(html,/id="appInstallCard"/);assert.match(html,/id="btnInstallApp"[^>]*hidden/);
   assert.match(bootstrap,/beforeinstallprompt/);assert.match(bootstrap,/serviceWorker\.register\('\/sw\.js'/);
   assert.match(pwa,/window\.__hecagusInstallPrompt/);assert.match(pwa,/updateViaCache:'none'/);assert.match(pwa,/classList\.toggle\('hidden',!ready\)/);
@@ -42,5 +42,7 @@ test('PWA v3 captura prompt temprano, registra SW temprano y no finge instalabil
   assert.equal(manifest.id,'/index.html');assert.equal(manifest.start_url,'/index.html');assert.equal(manifest.scope,'/');assert.equal(manifest.prefer_related_applications,false);
   assert.ok(manifest.icons.some(x=>x.sizes==='192x192'&&x.purpose==='any'));assert.ok(manifest.icons.some(x=>x.sizes==='512x512'&&x.purpose==='any'));
   assert.doesNotMatch(admin,/id="appInstallCard"/);
-  assert.ok(vercel.headers.some(x=>x.source==='/sw.js'));
+  assert.match(deployment,/Ruta:\s*`\/sw\.js`/);
+  assert.match(deployment,/Service-Worker-Allowed:\s*\//);
+  assert.match(deployment,/Cache-Control:\s*no-cache, no-store, must-revalidate/);
 });

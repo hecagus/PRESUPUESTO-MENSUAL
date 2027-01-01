@@ -58,16 +58,28 @@ export function setAccountActive(accountId,active){
   account.active=Boolean(active);saveData();return account;
 }
 
-export function recordUniversalMovement({type,description,amount,accountId,category='Otro',sourceId=null,tags=[],date=new Date(),operatingPayment=null,operationId=null}={}){
+export function recordUniversalMovement({type,description,amount,accountId,category='Otros',sourceId=null,householdExpenseId=null,tags=[],date=new Date(),operatingPayment=null,operationId=null}={}){
+  const normalizedSourceId=sourceId||null,normalizedHouseholdId=householdExpenseId||null;
   const existing=operationId&&(getState().movimientos||[]).find(m=>m.operationId===operationId);
-  if(existing){if(existing.accountId!==accountId||existing.monto!==safeFloat(amount))throw new Error('OPERACION_INCOMPATIBLE');return existing;}
+  if(existing){
+    if(existing.accountId!==accountId||existing.monto!==safeFloat(amount)||(existing.sourceId||null)!==normalizedSourceId||(existing.householdExpenseId||null)!==normalizedHouseholdId)throw new Error('OPERACION_INCOMPATIBLE');
+    return existing;
+  }
   ensureAccountsEngine();const state=getState(),account=state.accounts.find(a=>a.id===accountId&&a.ownership!=='third_party'&&a.active!==false);
   if(!account)throw new Error('CUENTA_NO_ENCONTRADA');
   const tipo=type==='income'?'ingreso':type==='expense'?'gasto':null;if(!tipo)throw new Error('TIPO_MOVIMIENTO_INVALIDO');
+  if(normalizedSourceId&&!(state.workSources||[]).some(s=>s.id===normalizedSourceId))throw new Error('FUENTE_NO_ENCONTRADA');
+  let householdItem=null;
+  if(normalizedHouseholdId){
+    if(tipo!=='gasto')throw new Error('GASTO_HOGAR_NO_ENCONTRADO');
+    householdItem=(state.financialPlan?.householdExpenses||[]).find(x=>x.id===normalizedHouseholdId&&x.active!==false)||null;
+    if(!householdItem||householdItem.priority==='obligatory')throw new Error('GASTO_HOGAR_NO_ENCONTRADO');
+  }
   const recordedDate=actualPaymentDate(date);
   const movement={
-    id:operationId?`payment-${encodeURIComponent(operationId)}`:uuid(),...(operationId?{operationId}:{}),fecha:recordedDate.toISOString(),tipo,desc:text(description),monto:positive(amount),categoria:String(category||'Otro'),
-    sourceId:sourceId||null,fuente:sourceId||'personal',accountId,affectsPersonal:true,movementKind:'universal',
+    id:operationId?`payment-${encodeURIComponent(operationId)}`:uuid(),...(operationId?{operationId}:{}),fecha:recordedDate.toISOString(),tipo,desc:text(description),monto:positive(amount),categoria:String(category||householdItem?.category||'Otros'),
+    sourceId:normalizedSourceId,fuente:normalizedSourceId||'personal',accountId,affectsPersonal:true,movementKind:'universal',
+    ...(householdItem?{householdExpenseId:householdItem.id}:{}),
     tags:Array.isArray(tags)?tags.map(x=>String(x).trim()).filter(Boolean):[],
     ...(operatingPayment?{operatingObligationId:operatingPayment.id,operatingPeriod:operatingPayment.period,operatingDueDate:operatingPayment.dueDate,operatingExpectedAmount:operatingPayment.expectedAmount,...(operatingPayment.settled===true?{operatingSettled:true}:{})}:{})
   };
