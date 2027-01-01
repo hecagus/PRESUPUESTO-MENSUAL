@@ -1,13 +1,20 @@
 /* Fase B · Acciones rápidas de presentación; reutiliza el libro contable canónico. */
 import { uuid } from '../01_consts_utils.js';
+import { getState } from '../02_data.js';
 import { getPersonalAccounts, recordUniversalMovement } from '../15_accounts_engine.js';
+import { HOME_CATEGORIES, HOME_KINDS, householdItems } from '../23_home_semantics.js';
 
 const ACCOUNT_KEY='hecagus-ux-recent-account-v1';
 const THEME_KEY='hecagus-ux-theme-v1';
 const CATEGORIES={
-  expense:['Comida','Transporte','Vivienda','Servicios','Salud','Otro'],
-  income:['Ingreso extra','Reembolso','Otro']
+  expense:[...HOME_CATEGORIES],
+  income:['Ingreso laboral','Ingreso extra','Reembolso','Otro']
 };
+const LINKABLE_HOME_KINDS=['budget','reserve','optional'];
+const usableWorkSources=()=>(getState().workSources||[]).filter(s=>s&&s.active!==false&&s.status!=='paused'&&s.status!=='ended');
+const linkableHouseholdItems=()=>householdItems({activeOnly:true})
+  .filter(item=>LINKABLE_HOME_KINDS.includes(item.kind))
+  .sort((a,b)=>LINKABLE_HOME_KINDS.indexOf(a.kind)-LINKABLE_HOME_KINDS.indexOf(b.kind)||a.name.localeCompare(b.name,'es-MX'));
 let initialized=false;
 const el=(tag,cls,text)=>{const node=document.createElement(tag);if(cls)node.className=cls;if(text!==undefined)node.textContent=text;return node;};
 function currentTheme(){return document.documentElement.dataset.theme==='dark'?'dark':'light';}
@@ -26,7 +33,9 @@ function openQuickEntry(type,onRecorded){
   dialog.setAttribute('aria-label',type==='expense'?'Registrar gasto rápido':'Registrar ingreso rápido');
   const form=el('form','quick-entry-form');form.noValidate=false;
   const heading=el('h2','',type==='expense'?'Registrar gasto':'Registrar ingreso');
-  const help=el('p','quick-entry-help','Movimiento real de hoy. No liquida obligaciones ni cobros programados; esos se registran en Hogar o Actividad.');
+  const help=el('p','quick-entry-help',type==='expense'
+    ?'Movimiento real de hoy. Puedes vincularlo a un presupuesto o reserva de Hogar; las obligaciones con vencimiento se pagan en Hogar.'
+    :'Movimiento real de hoy. Puedes vincularlo a una fuente laboral para reflejarlo en Trabajo y estadísticas.');
   const makeInput=(labelText,id,typeName,opts={})=>{
     const label=el('label','quick-entry-label',labelText);
     const input=el('input','input-control');input.id=id;input.name=id;input.type=typeName;input.required=true;
@@ -37,7 +46,7 @@ function openQuickEntry(type,onRecorded){
     label.append(input);return {label,input};
   };
   const amount=makeInput('Monto (MXN)','quickAmount','number',{step:'0.01',min:'0.01',inputmode:'decimal',placeholder:'0.00'});
-  const description=makeInput('Concepto','quickDescription','text',{placeholder:type==='expense'?'Ej. Despensa':'Ej. Reembolso'});
+  const description=makeInput('Concepto','quickDescription','text',{placeholder:type==='expense'?'Ej. Despensa':'Ej. Pago semanal o reembolso'});
   description.input.maxLength=120;
   const accountLabel=el('label','quick-entry-label','Cuenta personal');
   const account=el('select','input-control');account.id='quickAccount';account.name='quickAccount';
@@ -47,16 +56,53 @@ function openQuickEntry(type,onRecorded){
   const categoryLabel=el('label','quick-entry-label','Categoría');
   const category=el('select','input-control');category.id='quickCategory';category.name='quickCategory';
   for(const name of CATEGORIES[type])category.add(new Option(name,name));
-  category.value='Otro'; // No asumir una categoría antes de que el usuario la elija.
+  category.value=type==='expense'?'Otros':'Otro'; // No asumir una categoría antes de que el usuario la elija.
   categoryLabel.append(category);
+  let householdSelect=null,householdLabel=null,sourceSelect=null,sourceLabel=null;
+  if(type==='expense'){
+    const homeItems=linkableHouseholdItems();
+    if(homeItems.length){
+      householdLabel=el('label','quick-entry-label','Presupuesto o concepto de Hogar (opcional)');
+      householdSelect=el('select','input-control');householdSelect.id='quickHousehold';householdSelect.name='quickHousehold';
+      householdSelect.add(new Option('Sin vincular (gasto general)',''));
+      for(const item of homeItems){
+        const icon=HOME_KINDS[item.kind]?.icon||'•';
+        householdSelect.add(new Option(`${icon} ${item.name} (${item.category})`,item.id));
+      }
+      let manualHouseholdChoice=false;
+      householdSelect.addEventListener('change',()=>{
+        manualHouseholdChoice=true;
+        const selected=homeItems.find(x=>x.id===householdSelect.value);
+        if(selected&&CATEGORIES.expense.includes(selected.category))category.value=selected.category;
+      });
+      category.addEventListener('change',()=>{
+        if(manualHouseholdChoice)return;
+        const matches=homeItems.filter(x=>x.kind==='budget'&&x.category===category.value);
+        householdSelect.value=matches.length===1?matches[0].id:'';
+      });
+      householdLabel.append(householdSelect);
+    }
+  }else{
+    const sources=usableWorkSources();
+    if(sources.length){
+      sourceLabel=el('label','quick-entry-label','Fuente laboral (opcional)');
+      sourceSelect=el('select','input-control');sourceSelect.id='quickSource';sourceSelect.name='quickSource';
+      sourceSelect.add(new Option('Sin fuente laboral (ingreso personal)',''));
+      for(const src of sources)sourceSelect.add(new Option(src.name,src.id));
+      sourceSelect.addEventListener('change',()=>{
+        if(sourceSelect.value&&category.value==='Otro')category.value='Ingreso laboral';
+      });
+      sourceLabel.append(sourceSelect);
+    }
+  }
   const error=el('p','quick-entry-error');error.id='quickEntryError';error.setAttribute('role','alert');
   const actions=el('div','quick-entry-actions');
   const cancel=el('button','btn btn-outline','Cancelar');cancel.type='button';
   const confirm=el('button','btn btn-primary','Guardar movimiento');confirm.type='submit';
   actions.append(cancel,confirm);
-  form.append(heading,help,amount.label,description.label,accountLabel,categoryLabel,error,actions);
+  form.append(heading,help,amount.label,description.label,accountLabel,categoryLabel,...(householdLabel?[householdLabel]:[]),...(sourceLabel?[sourceLabel]:[]),error,actions);
   dialog.append(form);document.body.append(dialog);
-  const close=()=>{if(dialog.open)dialog.close();else dialog.remove();};
+  const close=()=>{if(dialog.open&&typeof dialog.close==='function')dialog.close();else dialog.remove();};
   dialog.addEventListener('close',()=>dialog.remove(),{once:true});
   cancel.addEventListener('click',close);
   const opId=uuid();let saved=false;
@@ -67,14 +113,25 @@ function openQuickEntry(type,onRecorded){
     if(!Number.isFinite(number)||number<=0||number>1e12||!desc){error.textContent='Indica un monto positivo y un concepto válido.';return;}
     confirm.disabled=true;error.textContent='';
     try{
-      recordUniversalMovement({type,description:desc,amount:number,accountId:account.value,category:category.value,operationId:opId});
+      recordUniversalMovement({
+        type,description:desc,amount:number,accountId:account.value,category:category.value,
+        sourceId:sourceSelect?.value||null,
+        householdExpenseId:householdSelect?.value||null,
+        operationId:opId
+      });
       saved=true;
       try{localStorage.setItem(ACCOUNT_KEY,account.value);}catch{}
       close();
       onRecorded?.();
     }catch(e){
       console.error('Captura rápida:',e);
-      error.textContent=({CUENTA_NO_ENCONTRADA:'La cuenta ya no está disponible.',OPERACION_INCOMPATIBLE:'El movimiento cambió. Reabre el formulario.',MONTO_INVALIDO:'Monto no válido.'})[e.message]||'No se pudo guardar. Comprueba tus datos.';
+      error.textContent=({
+        CUENTA_NO_ENCONTRADA:'La cuenta ya no está disponible.',
+        GASTO_HOGAR_NO_ENCONTRADO:'El presupuesto o concepto de Hogar ya no está disponible.',
+        FUENTE_NO_ENCONTRADA:'La fuente laboral ya no está disponible.',
+        OPERACION_INCOMPATIBLE:'El movimiento cambió. Reabre el formulario.',
+        MONTO_INVALIDO:'Monto no válido.'
+      })[e.message]||'No se pudo guardar. Comprueba tus datos.';
       confirm.disabled=false;
     }
   });

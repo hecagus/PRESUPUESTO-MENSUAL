@@ -88,6 +88,7 @@ export function createHouseholdExpense(config={}){
 }
 export function updateHouseholdExpense(id,patch={}){
   const item=householdById(id);if(!item)throw new Error('GASTO_HOGAR_NO_ENCONTRADO');
+  const prevAmount=item.amount,prevFrequency=item.frequency;
   if(patch.name!==undefined)item.name=text(patch.name);
   if(patch.amount!==undefined)item.amount=positive(patch.amount);
   if(patch.category!==undefined)item.category=HOME_CATEGORIES.includes(patch.category)?patch.category:'Otros';
@@ -97,6 +98,7 @@ export function updateHouseholdExpense(id,patch={}){
   if(patch.nextDueDate!==undefined)item.nextDueDate=assertOptionalDate(patch.nextDueDate);
   if(patch.notes!==undefined)item.notes=String(patch.notes||'').trim();
   if(patch.initialBudget!==undefined)item.initialBudget=patch.initialBudget;
+  else if(item.initialBudget&&((patch.amount!==undefined&&(item.amount!==prevAmount||item.amount!==safeFloat(item.initialBudget.amount)))||(patch.frequency!==undefined&&item.frequency!==prevFrequency)))delete item.initialBudget;
   if(patch.active!==undefined)item.active=Boolean(patch.active);
   saveData();return item;
 }
