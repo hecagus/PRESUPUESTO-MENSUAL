@@ -6,9 +6,39 @@ import { metricasFuente, resumenPeriodoFuente, resumenGlobal, resumenNegocio } f
 export const Modal={
   show(title,fields,onConfirm){
     const modal=$('appModal'),body=$('modalBody'),titleEl=$('modalTitle'),ok=$('modalConfirm'),cancel=$('modalCancel');if(!modal||!body||!titleEl||!ok||!cancel)return;
+    const opener=document.activeElement;
+    modal.setAttribute('role','dialog');modal.setAttribute('aria-modal','true');modal.setAttribute('aria-labelledby','modalTitle');
     titleEl.textContent=title;body.replaceChildren();
-    for(const f of fields){const wrap=document.createElement('div'),label=document.createElement('label');label.textContent=f.label;label.style.cssText='display:block;font-size:.8rem;color:#666;margin-top:7px';const input=document.createElement(f.type==='select'?'select':'input');input.className='input-control';input.dataset.k=f.key;if(f.type==='select')(f.options||[]).forEach(o=>input.add(new Option(o.txt??o.text??o.val??o.value,o.val??o.value??'')));else{input.type=f.type||'text';if(f.placeholder)input.placeholder=f.placeholder;}if(f.value!==undefined)input.value=f.value;wrap.append(label,input);body.append(wrap);}
-    ok.onclick=()=>{const values={};body.querySelectorAll('.input-control').forEach(el=>values[el.dataset.k]=el.value);if(onConfirm(values)!==false)modal.style.display='none';};cancel.onclick=()=>{modal.style.display='none';};modal.style.display='flex';
+    let firstInput=null;
+    for(const f of fields){
+      const wrap=document.createElement('div'),label=document.createElement('label'),fieldId=`modalField-${String(f.key||'field').replace(/[^a-zA-Z0-9_-]/g,'')}`;
+      label.textContent=f.label;label.htmlFor=fieldId;label.style.cssText='display:block;font-size:.8rem;color:#666;margin-top:7px';
+      const input=document.createElement(f.type==='select'?'select':'input');
+      input.id=fieldId;input.className='input-control';input.dataset.k=f.key;
+      if(f.type==='select')(f.options||[]).forEach(o=>input.add(new Option(o.txt??o.text??o.val??o.value,o.val??o.value??'')));
+      else{
+        input.type=f.type||'text';
+        if(f.placeholder)input.placeholder=f.placeholder;
+        if(input.type==='number'){input.inputMode='decimal';input.step=f.step??'any';}
+        if(f.min!==undefined)input.min=String(f.min);
+        if(f.max!==undefined)input.max=String(f.max);
+        if(f.required)input.required=true;
+      }
+      if(f.value!==undefined)input.value=f.value;
+      if(!firstInput)firstInput=input;
+      wrap.append(label,input);body.append(wrap);
+    }
+    const close=()=>{
+      modal.style.display='none';
+      document.removeEventListener('keydown',onKeyDown);
+      if(opener&&typeof opener.focus==='function')opener.focus();
+    };
+    const onKeyDown=e=>{if(e.key==='Escape'){e.preventDefault();close();}};
+    document.addEventListener('keydown',onKeyDown);
+    ok.onclick=()=>{const values={};body.querySelectorAll('.input-control').forEach(el=>values[el.dataset.k]=el.value);if(onConfirm(values)!==false)close();};
+    cancel.onclick=close;
+    modal.style.display='flex';
+    (firstInput||ok).focus?.();
   }
 };
 
