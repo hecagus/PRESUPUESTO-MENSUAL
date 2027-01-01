@@ -37,7 +37,8 @@ export function showFinancialAudit(onComplete=()=>{}, force=false){
   message.textContent='Llevas '+freshness.daysWithoutRecords+' días sin registrar movimientos. Tu última información confirmada es del '+dateText(freshness.lastConfirmedAt)+'. Las proyecciones de ingresos, gastos y disponibilidad están suspendidas hasta completar esta auditoría.';
   message.style.cssText='font-size:15px;line-height:1.55';
   const warning=document.createElement('p');warning.textContent='Los importes programados NO se han registrado como pagos ni cobros reales. Actualiza saldos; no es necesario reconstruir cada compra.';warning.style.cssText='background:#f1f5f9;padding:12px;border-radius:9px;font-size:14px';
-  form.append(h,message,warning);
+  const today=document.createElement('a');today.href='hoy.html';today.textContent='Ir a la agenda personal sin abrir las finanzas';today.style.cssText='display:block;margin:12px 0;color:#2563eb';
+  form.append(h,message,warning,today);
   const balances={},debtFields={},workFields={};
   const aSection=heading('1. Dinero real','Confirma el saldo actual de cada cuenta personal. Una diferencia creará un ajuste de conciliación, no un sueldo ficticio.');
   for(const a of accounts)moneyInput(aSection,a.name,a.id,accountLedgerBalance(state,a.id),balances,true);

@@ -1,0 +1,6 @@
+{
+  "appId":"com.hecagus.os.preview",
+  "appName":"HecAgus OS Preview",
+  "webDir":"www",
+  "server":{"androidScheme":"https"}
+}

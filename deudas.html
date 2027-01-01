@@ -1,0 +1,15 @@
+<!DOCTYPE html>
+<html lang="es">
+<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"><meta name="theme-color" content="#2563eb"><title>Deudas · HecAgus OS</title><script src="./js/pwa-bootstrap.js"></script><link rel="manifest" href="/manifest.webmanifest"><link rel="icon" href="/hecagus-finance-192.png" type="image/png"><link rel="stylesheet" href="style.css"></head>
+<body data-page="deudas">
+<header class="header"><h1>Deudas</h1></header>
+<main class="container">
+<p class="os-back"><a href="finanzas.html">← Finanzas</a></p>
+  <section class="card"><h2>Gestión de deudas</h2><button id="btnDeudaNueva" class="btn btn-outline" style="margin-bottom:15px">+ Nueva deuda</button><div style="background:#f1f5f9;padding:10px;border-radius:8px"><label for="abonoDeudaSelect" style="font-size:.8rem;color:var(--text-sec)">Realizar abono:</label><div style="display:flex;gap:5px"><select id="abonoDeudaSelect" class="input-control" style="margin:0;min-width:0"><option value="">Seleccionar...</option></select><button id="btnAbonoCuota" class="btn btn-success" style="width:auto">Abonar</button></div></div><ul id="listaDeudasAdmin" style="margin-top:10px;list-style:none"></ul></section>
+<p class="card">Los abonos usan el libro contable y aparecen una sola vez en el historial.</p>
+</main>
+<div id="appModal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="modalTitle"><div class="modal"><h3 id="modalTitle">Título</h3><div id="modalBody"></div><div class="modal-actions"><button id="modalCancel" class="btn btn-outline">Cancelar</button><button id="modalConfirm" class="btn btn-primary">Guardar</button></div></div></div>
+
+<nav class="bottom-nav" aria-label="Navegación principal"></nav>
+<script type="module" src="./js/05_init.js"></script>
+</body></html>

@@ -1,0 +1,13 @@
+{
+  "name":"hecagus-os-android-preview",
+  "private":true,
+  "version":"1.0.0",
+  "type":"module",
+  "dependencies":{
+    "@capacitor/android":"8.5.2",
+    "@capacitor/core":"8.5.2",
+    "@capacitor/local-notifications":"8.3.2",
+    "@capacitor/cli":"8.5.2",
+    "esbuild":"0.25.12"
+  }
+}

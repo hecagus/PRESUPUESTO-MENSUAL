@@ -31,6 +31,14 @@ export function mergeStates(local,remote,base,choices={}){
     if(equal(l,r))return copy(l);
     if(base!==undefined&&equal(l,b))return copy(r);
     if(base!==undefined&&equal(r,b))return copy(l);
+    // An occurrence transition is atomic: choosing individual timestamps and
+    // states from two actions could invent a completed session, or negative time.
+    if(/^\/rumbo\/items\/@[^/]+$/.test(path)||/^\/rumbo\/goals\/@[^/]+\/(?:revisions|records\/@[^/]+)$/.test(path)){
+      if(choices[path]==='local')return copy(l);
+      if(choices[path]==='remote')return copy(r);
+      conflicts.push({path,kind:'rumbo_occurrence',local:copy(l),remote:copy(r),base:copy(b)});
+      return copy(l);
+    }
     // A deletion versus an edit is one conflict, not a partial resurrected record.
     if(l!==undefined&&r!==undefined&&object(l)&&object(r)&&(!b||object(b))){
       const result={};
@@ -59,7 +67,25 @@ export function mergeStates(local,remote,base,choices={}){
   }
   // Derived balances are rebuilt by Data.restaurar, not independently reconciled.
   const clean=value=>{if(value===undefined)return value;const s=copy(value);if(s.wallet)delete s.wallet.saldo;delete s.turnoActivo;for(const g of s.savingsGoals||[])if(goalBalances.has(g.id))delete g.reserved;for(const d of s.deudas||[])if(debtBalances.has(d.id))delete d.saldo;return s;};
-  const state=merge(clean(local),clean(remote),clean(base),'');
+  const localClean=clean(local),remoteClean=clean(remote),baseClean=clean(base);
+  // A capture and its identified ledger rows form a single unit; field-by-field
+  // conflict resolution must not pair one device's receipt with the other's rows.
+  const captureBuckets=['movimientos','turnos','fondosCombustibleEmpresa'];
+  const captureGroup=(state,id)=>({record:state?.captureRegistry?.find(x=>x.id===id),rows:Object.fromEntries(captureBuckets.map(bucket=>[bucket,(state?.[bucket]||[]).filter(row=>row.captureId===id)]))});
+  const replaceCapture=(state,id,group)=>{
+    if(!state)return;
+    state.captureRegistry=(state.captureRegistry||[]).filter(x=>x.id!==id);if(group.record)state.captureRegistry.push(copy(group.record));
+    for(const bucket of captureBuckets){state[bucket]=(state[bucket]||[]).filter(row=>row.captureId!==id);state[bucket].push(...copy(group.rows[bucket]));}
+  };
+  const shared=new Set([...(local?.captureRegistry||[]),...(remote?.captureRegistry||[]),...(base?.captureRegistry||[])].map(c=>c.id));
+  for(const id of shared){
+    const l=captureGroup(local,id),r=captureGroup(remote,id),b=captureGroup(base,id);
+    if(equal(l,r)||(base!==undefined&&(equal(l,b)||equal(r,b)))||(base===undefined&&(!l.record||!r.record)))continue;
+    const path=`/capture-operation/${encodeURIComponent(id)}`,choice=choices[path];
+    if(choice!=='local'&&choice!=='remote')conflicts.push({path,kind:'capture_operation',local:copy(l),remote:copy(r),base:copy(b)});
+    const chosen=choice==='remote'?r:l;replaceCapture(localClean,id,chosen);replaceCapture(remoteClean,id,chosen);
+  }
+  const state=merge(localClean,remoteClean,baseClean,'');
   for(const goal of state?.savingsGoals||[]){
     const b=goalBalances.get(goal.id);if(b)goal.reserved=Math.max(0,(Number(b.reserved)||0)+signedHistory(goal)-signedHistory(b));
   }
@@ -89,6 +115,21 @@ export function mergeStates(local,remote,base,choices={}){
     }else conflicts.push({path,kind:'financial_period',local:copy(l),remote:copy(r),base:copy(rows.filter(m=>baseIds.has(m.id)))});
   }
   for(const d of state?.deudas||[]){const b=debtBalances.get(d.id);if(b)d.saldo=Math.max(0,(Number(b.saldo)||0)-debtPayments(state,d.id)+debtPayments(base,d.id));}
+  // The same image independently interpreted into different operations never merges silently.
+  // Each choice keeps the chosen side's evidence and removes only the other capture's own rows.
+  const captureRows=state?.captureRegistry||[], localCaptures=new Set((local?.captureRegistry||[]).map(v=>v.id)),remoteCaptures=new Set((remote?.captureRegistry||[]).map(v=>v.id)),baseCaptures=new Set((base?.captureRegistry||[]).map(v=>v.id));
+  const imageGroups=new Map();
+  for(const c of captureRows){if(c.status!=='confirmed'||!c.imageHash||baseCaptures.has(c.id))continue;const group=imageGroups.get(c.imageHash)||[];group.push(c);imageGroups.set(c.imageHash,group);}
+  for(const [hash,rows] of imageGroups){
+    const l=rows.filter(c=>localCaptures.has(c.id)&&!remoteCaptures.has(c.id)),r=rows.filter(c=>remoteCaptures.has(c.id)&&!localCaptures.has(c.id));
+    if(!l.length||!r.length)continue;
+    const path='/captures/duplicate-image/'+hash,choice=choices[path];
+    if(choice==='local'||choice==='remote'){
+      const removed=new Set((choice==='local'?r:l).map(c=>c.id));
+      state.captureRegistry=state.captureRegistry.filter(c=>!removed.has(c.id));
+      for(const bucket of ['movimientos','turnos','fondosCombustibleEmpresa'])if(Array.isArray(state[bucket]))state[bucket]=state[bucket].filter(row=>!removed.has(row.captureId));
+    }else conflicts.push({path,kind:'capture_duplicate',local:copy(l),remote:copy(r),base:[]});
+  }
   if(state){
     const now=new Date(),cash=personalCash(state,now),reserved=reservedSavings(state,now);
     if(reserved>Math.max(0,cash)+0.005)conflicts.push({path:'/financial-reservations/capacity',kind:'reservation_capacity',

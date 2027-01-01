@@ -309,3 +309,16 @@ html[data-theme="dark"] .history-row{border-color:var(--border)}
  .intelligence-rule{flex-direction:column;align-items:stretch}
  .intelligence-rule-buttons .btn{flex:1}
 }
+
+/* HecAgus OS: compact responsive personal agenda. */
+.rumbo-item{border-bottom:1px solid #e2e8f0;padding:10px 0;overflow-wrap:anywhere}.rumbo-item h3{margin:0 0 5px}.rumbo-item p{margin:5px 0 10px}.rumbo-actions{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:6px}.rumbo-button{min-height:44px}.rumbo-item:last-child{border-bottom:0}
+/* HecAgus OS: navegación por dominios, sin motor financiero paralelo. */
+.os-finance-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:12px}
+.os-finance-grid a{display:flex;flex-direction:column;justify-content:center;text-decoration:none;color:var(--text-main);background:var(--bg);border:1px solid var(--border);border-radius:14px;padding:12px;min-height:58px;min-width:0;overflow-wrap:anywhere}
+.os-finance-grid a strong{font-size:.95rem}
+.os-finance-grid a small{font-size:.76rem;line-height:1.3;color:var(--text-sec);margin-top:4px}
+.os-back{margin:4px 0 12px}.os-back a{color:var(--primary);text-decoration:none;font-weight:700}
+.os-link-button{display:block;text-align:center;text-decoration:none;margin-top:8px}
+.os-entry{margin-top:12px}
+.nav-link{min-width:0;min-height:44px}
+@media(max-width:360px){.bottom-nav{left:6px;width:calc(100% - 12px)}.nav-link{font-size:.66rem}.os-finance-grid{gap:7px}.os-finance-grid a{padding:9px}}

@@ -104,7 +104,7 @@ export function renderFinancialPlatform(){
     const forecast=cashFlowForecast(),alerts=smartAlerts(new Date(),{forecast});renderForecast(forecast);renderAlerts(alerts);if(page==='calendar')renderAutomation();return;
   }
   if(page==='stats'){renderHealth();return;}
-  if(page==='historial')renderHistory();
+  if(['historial','ingresos','gastos'].includes(page))renderHistory();
 }
 
 function newAccount(){Modal.show('Nueva cuenta',[{label:'Nombre',key:'n',placeholder:'Efectivo, BBVA, Nu...'},{label:'Tipo',key:'t',type:'select',options:[{val:'cash',txt:'Efectivo / caja'},{val:'bank',txt:'Cuenta bancaria'},{val:'wallet',txt:'Wallet digital'}]}],d=>run(()=>createPersonalAccount({name:d.n,type:d.t}),{automate:false}));}

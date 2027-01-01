@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import {readFile} from 'node:fs/promises';
 const code=await readFile(new URL('../sw.js',import.meta.url),'utf8');
+const workerCode=await readFile(new URL('../js/rumbo-notification-worker.js',import.meta.url),'utf8');
 const origin='https://app.test',key=value=>new URL(typeof value==='string'?value:value.url,origin).href;
 function serviceWorker({failPath=null}={}){
   const stores=new Map([['hecagus-finance-3.1.6-shell-v15-fuel-payment',new Map()]]),listeners={},control={online:true,waiting:0,claimed:0};
@@ -14,10 +15,11 @@ function serviceWorker({failPath=null}={}){
   }};
   class LocalRequest extends Request{constructor(value,options){super(key(value),options);}}
   const self={location:{origin},addEventListener:(event,fn)=>listeners[event]=fn,skipWaiting:async()=>control.waiting++,clients:{claim:async()=>control.claimed++}};
-  vm.runInNewContext(code,{self,caches,Request:LocalRequest,Response,URL,console:{warn:()=>{}},fetch:async request=>{
+  const ctx=vm.createContext({self,caches,Request:LocalRequest,Response,URL,URLSearchParams,console:{warn:()=>{}},fetch:async request=>{
     const path=new URL(request.url).pathname;if(!control.online||path===failPath)throw new Error('offline');
     const bytes=await readFile(new URL(`..${path==='/'?'/index.html':path}`,import.meta.url));return new Response(bytes,{status:200});
   }});
+  ctx.importScripts=path=>{assert.equal(path,'/js/rumbo-notification-worker.js');vm.runInContext(workerCode,ctx);};vm.runInContext(code,ctx);
   const install=()=>{let promise;listeners.install({waitUntil:p=>promise=p});return promise;};
   const activate=()=>{let promise;listeners.activate({waitUntil:p=>promise=p});return promise;};
   const offlineResponse=(path,mode='same-origin')=>{let promise;listeners.fetch({request:{url:origin+path,method:'GET',mode},respondWith:p=>promise=p});return promise;};
@@ -26,10 +28,10 @@ function serviceWorker({failPath=null}={}){
 test('actualización precarga páginas y módulos nuevos, conserva rutas offline y retira el caché anterior',async()=>{
   const sw=serviceWorker();await sw.install();assert.equal(sw.control.waiting,1);await sw.activate();assert.equal(sw.control.claimed,1);
   assert.equal(sw.stores.has('hecagus-finance-3.1.6-shell-v15-fuel-payment'),false);sw.control.online=false;
-  for(const path of ['/index.html','/home.html','/admin.html','/wallet.html','/historial.html','/calendar.html','/stats.html','/onboarding.html','/offline.html']){
+  for(const path of ['/index.html','/hoy.html','/goals.html','/capturas.html','/finanzas.html','/ingresos.html','/gastos.html','/deudas.html','/home.html','/admin.html','/wallet.html','/historial.html','/calendar.html','/stats.html','/onboarding.html','/offline.html']){
     const response=await sw.offlineResponse(path,'navigate');assert.equal(response.status,200);assert.ok((await response.text()).includes('<html'),path);
   }
-  for(const path of ['/js/app/financial-context.js','/js/app/financial-options.js','/js/ui/source-payments.js','/js/domain/financial-rules.js']){
+  for(const path of ['/js/ui/captures.js','/js/domain/captures.js','/js/ui/rumbo-today.js','/js/ui/rumbo-goals.js','/js/ui/rumbo-notifications.js','/js/ui/os-navigation.js','/js/app/financial-context.js','/js/app/financial-options.js','/js/ui/source-payments.js','/js/domain/financial-rules.js']){
     const response=await sw.offlineResponse(path);assert.equal(response.status,200);assert.match(await response.text(),/export|import/);
   }
 });

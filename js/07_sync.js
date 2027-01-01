@@ -90,6 +90,13 @@ function activateUser(user){
   currentUser=user;conflictRemote=null;mergeChoices={};clearTimeout(syncTimer);
   if(user){META_KEY=`presupuesto_sync_meta_v2_${user.uid}`;meta=loadMeta();if((!meta.lastSync&&hasMeaningfulLocalData())||(meta.baseState&&syncOutcome(meta.baseState,Data.getState(),meta.baseRevision).dirty))meta={...meta,dirty:true};saveMeta(meta);}
   authReady=true;renderSyncUI();
+  document.dispatchEvent(new CustomEvent('budget:owner-changed',{detail:{userId:user?.uid||null}}));
+}
+
+export function getBudgetScope(){
+  const owner=localStorage.getItem('presupuesto_state_owner_v1');
+  if(owner&&navigator.onLine&&(!authReady||currentUser?.uid!==owner))return null;
+  return owner?`uid:${owner}`:'local';
 }
 
 export function initSync(){

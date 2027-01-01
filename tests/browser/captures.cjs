@@ -1,0 +1,15 @@
+const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');const path=require('path');
+(async()=>{const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||undefined,args:['--no-sandbox','--disable-dev-shm-usage']}); const page=await browser.newPage({viewport:{width:360,height:800}});const errors=[],external=[];page.on('pageerror',e=>errors.push(String(e)));await page.route('**/*',r=>{const url=r.request().url();if(!url.startsWith('http://127.0.0.1:8877/')){external.push(url);return r.abort();}if(url.endsWith('/js/05_init.js'))return r.fulfill({contentType:'text/javascript',body:`import {restaurar} from './02_data.js';import {initCaptures} from './ui/captures.js';restaurar(JSON.stringify({profile:{onboarded:true,displayName:'Prueba'},accounts:[{id:'bank',name:'Banco ficticio',type:'bank',ownership:'personal',active:true},{id:'fund',name:'Fondo ficticio',ownership:'third_party',type:'third_party',active:true}],workSources:[{id:'job',name:'Trabajo ficticio',kind:'gig',compensation:'per_shift',active:true,trackDistance:false,fuelPayer:'company',fundAccountId:'fund'}],movimientos:[],turnos:[],deudas:[],parametros:{},wallet:{sobres:[]}}));initCaptures();`});return r.continue()});await page.goto('http://127.0.0.1:8877/capturas.html');
+for(const kind of ['shift','earning','deposit','balance']){
+ await page.locator('#captureFile').setInputFiles(path.resolve('tests/fixtures/captures/'+kind+'.png'));
+ await page.locator('#captureForm').waitFor({state:'visible',timeout:60000});
+ console.log(kind, await page.locator('#captureStatus').textContent(),await page.locator('#captureForm').evaluate(form=>Object.fromEntries(new FormData(form))));
+ if(await page.locator('#captureKind').inputValue()!==kind)throw Error('Wrong kind');
+ // Fixture dates are historical; adjust only the balance date to today's explicit observation after OCR if running on another day.
+ if(kind==='balance'){const today=await page.evaluate(()=>{const d=new Date();return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');});if(await page.locator('#captureDate').inputValue()!==today)await page.locator('#captureDate').fill(today);}
+ if(kind==='earning'||kind==='deposit')await page.locator('[name=received]').check();
+ await page.getByRole('button',{name:'Revisar antes de registrar'}).click();
+ await page.locator('#capturePreview').waitFor({state:'visible',timeout:3000});console.log('PREVIEW',await page.locator('#captureDetails').textContent());
+ await page.getByRole('button',{name:'Confirmar registro'}).click();console.log('COMMIT',await page.locator('#captureStatus').textContent());}
+ console.log('HISTORY',await page.locator('#captureHistory').innerText());console.log('OVERFLOW',await page.evaluate(()=>({scroll:document.documentElement.scrollWidth,width:innerWidth})));console.log('ERRORS',errors,'EXTERNAL',external);if(errors.length||external.length)throw Error('Unexpected browser error or remote request');await browser.close();
+})().catch(e=>{console.error(e);process.exit(1)});

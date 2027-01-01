@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html lang="es">
+<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"><meta name="theme-color" content="#2563eb"><title>Ingresos · HecAgus OS</title><script src="./js/pwa-bootstrap.js"></script><link rel="manifest" href="/manifest.webmanifest"><link rel="icon" href="/hecagus-finance-192.png" type="image/png"><link rel="stylesheet" href="style.css"></head>
+<body data-page="ingresos">
+<header class="header"><h1>Ingresos</h1></header>
+<main class="container">
+<p class="os-back"><a href="finanzas.html">← Finanzas</a></p>
+<section class="card"><h2>Ingresos reales</h2><p>Ingresos realmente recibidos. Los pagos por período y ganancias de jornada se registran en Trabajo.</p>
+<button type="button" class="btn btn-primary os-entry" data-quick-action="income">+ Registrar ingreso</button><a href="admin.html" class="btn btn-outline os-link-button">Ir a cobros de trabajo</a></section>
+<section class="card"><h2>Historial de ingresos</h2><div class="history-filters" aria-label="Filtros">
+<input id="historyKind" type="hidden" value="income">
+<label class="history-search"><span>Buscar movimiento</span><input id="historySearch" type="search" autocomplete="off" placeholder="Concepto, cuenta, categoría…"></label>
+<label class="history-search"><span>Período</span><select id="historyDays"><option value="0">Todo</option><option value="30">Últimos 30 días</option><option value="90">Últimos 90 días</option></select></label>
+<small id="historyCount" role="status" aria-live="polite"></small>
+</div><table class="history-table"><thead><tr><th>Fecha</th><th>Detalle</th><th>Monto</th></tr></thead><tbody id="tablaBody"></tbody></table>
+<a href="historial.html">Consultar historial completo</a></section>
+</main>
+
+<nav class="bottom-nav" aria-label="Navegación principal"></nav>
+<script type="module" src="./js/05_init.js"></script>
+</body></html>

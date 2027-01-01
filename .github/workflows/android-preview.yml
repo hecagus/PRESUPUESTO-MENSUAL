@@ -1,0 +1,45 @@
+name: Android Preview
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Instalar y construir web Preview aislada
+        run: |
+          npm ci
+          npm run build:preview
+          npm ci --prefix android-preview
+          node android-preview/build-web.mjs
+      - name: SDK Android 36
+        run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
+      - name: Generar APK de prueba sin credenciales
+        working-directory: android-preview
+        run: |
+          npx --no-install cap add android
+          node strip-exact-alarm.mjs
+          npx --no-install cap sync android
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug --stacktrace
+      - uses: actions/upload-artifact@v4
+        with:
+          name: HecAgus-OS-Preview-debug
+          path: android-preview/android/app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 7
+          if-no-files-found: error

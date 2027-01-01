@@ -1,4 +1,6 @@
-# La app del HecAgus · v3.0.0
+# HecAgus OS · candidato v3.2.0
+
+**Presupuesto Mensual** permanece como módulo financiero canónico. La agenda personal, las metas/hábitos y las capturas amplían el sistema sin duplicar el libro de movimientos. El candidato no autoriza publicación.
 
 **La app del HecAgus** es un sistema financiero personal configurable, offline-first y sincronizable. Modela dinero, hogar, trabajo, cuentas, fondos de terceros, deudas, metas y negocio sin depender de nombres concretos de empresas o plataformas.
 
@@ -149,3 +151,26 @@ npm run test:rules
 Si transcurren siete días sin movimientos reales, turnos confirmados o cambios de deuda, se suspende la presentación financiera hasta realizar una auditoría. El usuario confirma saldos por cuenta, principal de deudas y situación laboral. Las diferencias de dinero se anotan como ajustes identificados de sistema, no como salarios o gastos observados. La información histórica permanece intacta; los pagos programados que no se han registrado continúan pendientes de verificar.
 
 La lógica y las limitaciones se documentan en [Vigencia financiera y auditoría](docs/financial-freshness.md). No cambia el esquema 30 ni la ruta de Firestore; el nuevo shell PWA incorpora ambos módulos offline.
+
+
+## v3.2.0 candidato (Issue #47)
+
+- **Hoy:** inicia o finaliza estudio/ejercicio, programa recordatorios, pospone u omite ocurrencias, consulta duración y el turno existente sin crear otra jornada. La agenda queda dentro del respaldo del usuario y no convierte sesiones personales en movimientos de dinero.
+- **Finanzas:** rutas independientes para ingresos, gastos, hogar, cuentas, deudas y trabajo; preserva la auditoría de siete días y la fuente canónica.
+- **Capturas:** OCR español local, confirmación explícita, ajustes de conciliación identificados, deduplicación y reversión condicionada a integridad de registros.
+- **Metas y hábitos:** calendario flexible, registro confirmado, sugerencias sólo cuando hay evidencia, bitácora técnica offline.
+- **Avisos:** PWA con deduplicación local y acciones rápidas; APK de prueba separada con alarmas locales Android no exactas, pendiente de recepción física. Ningún envío con IA ni servicio de pago.
+- **Piloto:** contador de fechas de uso guardadas; siete fechas simuladas no constituyen siete días de piloto humano.
+
+Ver [matriz de entrega](docs/hecagus-os-candidate.md), [avisos](docs/rumbo-notifications.md), [capturas](docs/capturas.md) y [metas](docs/rumbo-goals.md). La persistencia histórica, Firestore y schemaVersion 30 se mantienen.
+
+```bash
+npm ci
+npm run build:preview  # sólo dist-preview/, Firebase deshabilitado y sin identificadores
+npm test
+npm run test:rules     # exclusivamente emulador demo-
+npx playwright install chromium
+npm run test:browser   # Preview local aislado y datos sintéticos
+```
+
+No fusionar ni desplegar producción sin dictamen independiente favorable y VoBo del titular sobre el SHA exacto.

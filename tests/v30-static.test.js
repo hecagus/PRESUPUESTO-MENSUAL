@@ -14,7 +14,7 @@ test('navegación principal se genera desde un único renderer',async()=>{
   for(const page of ['index.html','admin.html','home.html','wallet.html','stats.html','historial.html','calendar.html']){
     const html=await read(page);assert.match(html,/<nav class="bottom-nav"[^>]*><\/nav>/,page);
   }
-  const init=await read('js/05_init.js');assert.match(init,/function renderBottomNav/);assert.match(init,/\['home','home\.html','⌂','Hogar'\]/);
+  const init=await read('js/05_init.js');assert.match(init,/function renderBottomNav/);assert.match(init,/renderOSNavigation\(\)/);const nav=await read('js/ui/os-navigation.js');assert.match(nav,/page:'home',href:'home\.html'/);
 });
 
 test('Calendario es vista y no vuelve a crear compromisos paralelos',async()=>{
@@ -35,7 +35,7 @@ test('sincronización fusiona Hogar y evita sondeo/escrituras agresivas',async()
 
 test('v3.1 mantiene storage histórico y esquema sin borrar datos',async()=>{
   const constants=await read('js/01_consts_utils.js'),pkg=JSON.parse(await read('package.json'));
-  assert.equal(constants.match(/APP_VERSION = '([^']+)'/)?.[1],pkg.version);assert.match(constants,/STORAGE_KEY = 'moto_finanzas_vFinal'/);assert.match(constants,/SCHEMA_VERSION = 30/);assert.equal(pkg.version,'3.1.8');
+  assert.equal(constants.match(/APP_VERSION = '([^']+)'/)?.[1],pkg.version);assert.match(constants,/STORAGE_KEY = 'moto_finanzas_vFinal'/);assert.match(constants,/SCHEMA_VERSION = 30/);assert.equal(pkg.version,'3.2.0');
 });
 
 test('onboarding no contiene el falso botón Comprobar instalación',async()=>{

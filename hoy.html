@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#2563eb"><meta name="description" content="HecAgus OS: agenda personal">
+  <title>Hoy · HecAgus OS</title>
+  <script src="./js/pwa-bootstrap.js"></script>
+  <link rel="manifest" href="/manifest.webmanifest"><link rel="icon" href="/hecagus-finance-192.png" type="image/png"><link rel="stylesheet" href="style.css">
+</head>
+<body data-page="hoy">
+<header class="header"><h1>🧭 Hoy</h1><small>Tu tiempo, tus prioridades</small></header>
+<main class="container">
+  <section class="card" aria-labelledby="rumbo-heading">
+    <h2 id="rumbo-heading">Agenda personal</h2>
+    <p>Estudia o haz ejercicio a tu ritmo. Estas sesiones no afectan tus finanzas.</p>
+    <form id="rumboPlanForm">
+      <label for="rumboKind">Actividad</label>
+      <select id="rumboKind" class="input-control" required><option value="study">Estudio</option><option value="exercise">Ejercicio</option></select>
+      <label for="rumboWhen">Recordatorio opcional</label>
+      <input id="rumboWhen" type="datetime-local" class="input-control">
+      <button class="btn btn-primary" type="submit">Añadir actividad</button>
+      <button class="btn btn-outline" type="button" id="rumboStartNow">Iniciar ahora</button>
+    </form>
+    <p id="rumboStatus" role="status" aria-live="polite"></p>
+  </section>
+  <section class="card"><h2>Actividades pendientes y en curso</h2><div id="rumboItems"></div></section>
+  <a class="card os-link-button" href="goals.html">Metas, hábitos y bitácora</a>
+  <section class="card"><h2>Trabajo</h2><div id="rumboShift"></div><a class="btn btn-outline" href="admin.html">Gestionar turno en Trabajo</a><p><small>El turno es el mismo registro del módulo financiero. Nunca se crea otro en la agenda.</small></p></section>
+  <section class="card"><h2>Últimas sesiones</h2><div id="rumboHistory"></div><button type="button" id="rumboHistoryMore" class="btn btn-outline" hidden>Ver más sesiones</button></section>
+  <section class="card"><h2>Piloto de agenda · siete días</h2><p id="rumboPilotCount"></p><p id="rumboPilotDays"></p><small>Cuenta fechas distintas con una acción guardada. Los registros de prueba no equivalen al piloto humano.</small></section>
+  <section id="rumboNotifications" class="card" aria-label="Avisos"></section>
+  <section id="syncCard" class="card hidden"><h2>Sincronización</h2><div id="syncPanel"></div></section>
+</main>
+<nav class="bottom-nav" aria-label="Navegación principal"></nav>
+<script type="module" src="./js/05_init.js"></script>
+</body></html>

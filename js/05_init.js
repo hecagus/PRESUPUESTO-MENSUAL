@@ -1,8 +1,8 @@
 /* v3.0.0 - Orquestador único de UI, dominio, PWA y sincronización. */
 import { $, APP_VERSION, COMPENSATIONS, uuid } from './01_consts_utils.js';
 import * as Data from './02_data.js';
-import { Modal, renderIndex, renderWallet, renderStats, renderAdmin } from './03_render.js';
-import { initSync, notifyLocalChange } from './07_sync.js';
+import { Modal, renderIndex, renderWallet, renderStats, renderAdmin, renderDebts } from './03_render.js';
+import { initSync, notifyLocalChange, getBudgetScope } from './07_sync.js';
 import { initPWA, promptInstall, canPromptInstall } from './08_pwa.js';
 import { ensureSavingsGoals } from './11_savings_goals.js';
 import { renderSavingsGoalsUI, initSavingsGoalEvents } from './12_savings_ui.js';
@@ -19,23 +19,28 @@ import { initFinancialIntelligence,renderFinancialIntelligence } from './32_fina
 import { initExperienceUI } from './ui/quick-entry.js';
 import { initHistoryFilters } from './ui/history-filters.js';
 import { showFinancialAudit } from './30_financial_audit_ui.js';
+import { initRumboToday,renderRumboToday } from './ui/rumbo-today.js';
+import { initRumboGoals,renderRumboGoals } from './ui/rumbo-goals.js';
+import { renderOSNavigation } from './ui/os-navigation.js';
+import { createRumboNotifications } from './ui/rumbo-notifications.js';
+import { createNativeRumboNotifications } from './ui/rumbo-native-notifications.js';
+import { initCaptures } from './ui/captures.js';
 
 /* El bootstrap del <head> captura lo más temprano posible; esto enlaza el resto del ciclo PWA. */
 initPWA();
 
-function renderBottomNav(){
-  const nav=document.querySelector('.bottom-nav');if(!nav)return;const page=document.body.dataset.page;
-  const items=[['index','index.html','▥','Inicio'],['home','home.html','⌂','Hogar'],['wallet','wallet.html','◉','Cuentas'],['admin','admin.html','▶','Actividad'],['historial','historial.html','≡','Historial']];
-  nav.innerHTML=items.map(([key,href,icon,label])=>`<a href="${href}" class="nav-link ${page===key?'active':''}"${page===key?' aria-current="page"':''}><span aria-hidden="true">${icon}</span>${label}</a>`).join('');
-}
+function renderBottomNav(){renderOSNavigation();}
 
 const refresh=()=>{
   const page=document.body.dataset.page;
+  if(page==='hoy'){renderRumboToday();return;}
+  if(page==='goals'){renderRumboGoals();return;}
   if(page==='index'){renderIndex();renderFinancialPositionPanel();renderCalendarPreview();}
   else if(page==='home')renderHome();
   else if(page==='wallet')renderWallet();
   else if(page==='stats')renderStats();
   else if(page==='admin'){renderAdmin();renderActivityInsights();renderOperatingCosts();}
+  else if(page==='deudas')renderDebts();
   else if(page==='calendar')renderCalendarPage();
   else if(page==='inteligencia')renderFinancialIntelligence();
   /* Historial y extensiones financieras tienen un solo renderer canónico en platform_ui. */
@@ -103,9 +108,53 @@ function initDelegation(){document.addEventListener('click',e=>{const b=e.target
 
 function startTimer(){if(document.body.dataset.page!=='admin')return;window.setInterval(()=>{const t=Data.getState().activeActivity,el=$('activityTimer');if(!el)return;if(!t){el.textContent='00:00:00';return;}const diff=Math.max(0,Date.now()-t.inicio);el.textContent=`${Math.floor(diff/3600000)}h ${Math.floor((diff%3600000)/60000)}m`;},1000);}
 
+const noticeStatus={
+  granted:'Avisos activos mientras la app puede ejecutarse.',
+  default:'Puedes activar los avisos si lo deseas.',
+  denied:'Permiso denegado. Puedes cambiarlo en los ajustes del navegador.',
+  unsupported:'Este navegador no admite avisos locales seguros.',
+  unavailable:'No fue posible comprobar los avisos; la agenda sigue disponible.'
+};
+let notices;
+const persisted=()=>localStorage.getItem('moto_finanzas_vFinal')===JSON.stringify(Data.getState());
+async function startWithSync(){
+  const host=$('rumboNotifications');
+  if(host){
+    host.innerHTML='<h2>Avisos</h2><p id="rumboNoticeStatus" aria-live="polite"></p><button id="rumboNoticeEnable" type="button" class="btn btn-outline">Activar avisos</button><p><small>Con la app cerrada el navegador no garantiza nuevas alarmas. Las actividades vencidas se conservan y se comprueban al volver.</small></p>';
+  }
+  const native=Boolean(globalThis.hecagusNativeNotifications);
+  if(native&&host)host.querySelector('small').textContent='Android usa alarmas locales; no son exactas y pueden retrasarse por ahorro de batería. Forzar la detención de la app puede cancelarlas.';
+  const makeNotifications=native?createNativeRumboNotifications:createRumboNotifications;
+  notices=makeNotifications({
+    getState:Data.getState,getScope:getBudgetScope,verifyState:persisted,
+    applyOccurrence:(old,action,now,until,scope)=>{
+      if(scope!==getBudgetScope())throw new Error('RUMBO_CUENTA_CAMBIO');
+      return Data.actuarRumbo(old.id,action,now,until,old,localStorage.getItem('presupuesto_state_owner_v1'));
+    },
+    onChange:()=>{refresh();emitChange();},
+    onStatus:status=>{if($('rumboNoticeStatus'))$('rumboNoticeStatus').textContent=native&&status==='granted'?'Alarmas locales Android activas.':noticeStatus[status];if($('rumboNoticeEnable'))$('rumboNoticeEnable').disabled=status!=='default';}
+  });
+  $('rumboNoticeEnable')?.addEventListener('click',()=>notices.requestPermission());
+  notices.start();
+  const ready=initSync();
+  document.addEventListener('budget:owner-changed',()=>notices.tick());
+  const handle=async hash=>{
+    await ready;
+    if(!await notices.handleAction(hash)&&$('rumboStatus'))$('rumboStatus').textContent='Este aviso ya cambió o no corresponde a esta cuenta; revisa Hoy.';
+  };
+  if(document.body.dataset.page==='hoy'){
+    navigator.serviceWorker?.addEventListener('message',event=>{
+      const msg=event.data;if(msg?.type!=='hecagus-rumbo-action')return;
+      void handle(new URLSearchParams({rumbo:msg.token,accion:msg.action}).toString());
+    });
+    if(location.hash.startsWith('#rumbo=')){await handle(location.hash);history.replaceState(null,'',location.pathname+location.search);}
+  }
+}
+
 let appStarted=false;
 const returnFromAudit=()=>window.location.reload();
 document.addEventListener('budget:remote-applied',()=>{
+  if(['hoy','goals'].includes(document.body.dataset.page)){refresh();return;}
   if(showFinancialAudit(returnFromAudit,true))return;
   // A previous local account may have been stale; initialize the full app
   // only after the canonical cloud account has been loaded.
@@ -116,16 +165,23 @@ document.addEventListener('budget:remote-applied',()=>{
 document.addEventListener('DOMContentLoaded',()=>{
   Data.loadData();
   if(!Data.getState().profile.onboarded){window.location.replace('onboarding.html');return;}
-  if(showFinancialAudit(returnFromAudit)){initSync();return;}
+  if(['hoy','goals'].includes(document.body.dataset.page)){
+    renderBottomNav();if(document.body.dataset.page==='hoy')initRumboToday(emitChange);else initRumboGoals();appStarted=true;startWithSync();
+    document.addEventListener('budget:owner-changed',refresh);
+    window.addEventListener('storage',e=>{if(e.key==='moto_finanzas_vFinal'||e.key==='presupuesto_state_owner_v1'){window.location.reload();}});
+    return;
+  }
+  if(showFinancialAudit(returnFromAudit)){startWithSync();return;}
   ensureSavingsGoals();ensureFinancialLife();ensureFinancialPlatform();
   renderBottomNav();initHistoryFilters();initFinancialIntelligence();
   initExperienceUI(()=>{runAutomationEngine();refresh();emitChange();});
+  if(document.body.dataset.page==='captures')initCaptures(()=>{runAutomationEngine();refresh();emitChange();});
   runAutomationEngine();refresh();initDelegation();initGlobalEvents();
   initSavingsGoalEvents(refresh);initFinancialPlatformEvents(refresh);
   if(document.body.dataset.page==='home')initHomeEvents(refresh);
-  if(document.body.dataset.page==='admin')initAdminEvents();
+  if(['admin','deudas'].includes(document.body.dataset.page))initAdminEvents();
   if(document.body.dataset.page==='calendar')initCalendarEvents(refresh);
-  startTimer();appStarted=true;initSync();
+  startTimer();appStarted=true;startWithSync();
   document.addEventListener('visibilitychange',()=>{
     if(!document.hidden)showFinancialAudit(returnFromAudit);
   });

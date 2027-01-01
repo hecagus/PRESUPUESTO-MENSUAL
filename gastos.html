@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html lang="es">
+<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"><meta name="theme-color" content="#2563eb"><title>Gastos · HecAgus OS</title><script src="./js/pwa-bootstrap.js"></script><link rel="manifest" href="/manifest.webmanifest"><link rel="icon" href="/hecagus-finance-192.png" type="image/png"><link rel="stylesheet" href="style.css"></head>
+<body data-page="gastos">
+<header class="header"><h1>Gastos</h1></header>
+<main class="container">
+<p class="os-back"><a href="finanzas.html">← Finanzas</a></p>
+<section class="card"><h2>Gastos reales</h2><p>Gastos realmente realizados. Los compromisos se liquidan desde el espacio que les corresponda.</p>
+<button type="button" class="btn btn-primary os-entry" data-quick-action="expense">+ Registrar gasto</button><div class="os-finance-grid"><a href="home.html">Hogar</a><a href="deudas.html">Deudas</a><a href="admin.html">Costos de trabajo</a></div></section>
+<section class="card"><h2>Historial de gastos</h2><div class="history-filters" aria-label="Filtros">
+<input id="historyKind" type="hidden" value="expense">
+<label class="history-search"><span>Buscar movimiento</span><input id="historySearch" type="search" autocomplete="off" placeholder="Concepto, cuenta, categoría…"></label>
+<label class="history-search"><span>Período</span><select id="historyDays"><option value="0">Todo</option><option value="30">Últimos 30 días</option><option value="90">Últimos 90 días</option></select></label>
+<small id="historyCount" role="status" aria-live="polite"></small>
+</div><table class="history-table"><thead><tr><th>Fecha</th><th>Detalle</th><th>Monto</th></tr></thead><tbody id="tablaBody"></tbody></table>
+<a href="historial.html">Consultar historial completo</a></section>
+</main>
+
+<nav class="bottom-nav" aria-label="Navegación principal"></nav>
+<script type="module" src="./js/05_init.js"></script>
+</body></html>

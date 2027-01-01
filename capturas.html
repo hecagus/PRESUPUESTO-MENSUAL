@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="es">
+<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#2563eb"><title>Capturas · HecAgus OS</title>
+<script src="./js/pwa-bootstrap.js"></script><link rel="manifest" href="/manifest.webmanifest"><link rel="stylesheet" href="style.css"></head>
+<body data-page="captures"><header class="header"><h1>Capturas</h1></header>
+<main class="container"><section class="card" aria-labelledby="captureHeading"><h2 id="captureHeading">Conciliar desde una imagen</h2>
+<p>La lectura se hace en tu dispositivo. No se sube ni conserva la imagen. Confirma los campos antes de registrar.</p>
+<label for="captureFile">Captura de pantalla o foto (PNG/JPEG/WebP)</label><input id="captureFile" class="input-control" type="file" accept="image/png,image/jpeg,image/webp">
+<img id="captureImage" alt="Vista previa de la imagen seleccionada" hidden style="max-width:100%;max-height:300px;object-fit:contain">
+<p id="captureStatus" role="status" aria-live="polite"></p>
+<form id="captureForm" hidden>
+<label for="captureKind">Tipo</label><select id="captureKind" name="kind" class="input-control"><option value="">Seleccionar</option><option value="shift">Turno concluido</option><option value="earning">Ganancia recibida</option><option value="deposit">Depósito</option><option value="balance">Saldo de una cuenta</option></select>
+<label for="captureDate">Fecha del registro</label><input id="captureDate" name="date" type="date" class="input-control">
+<div data-capture-field="source"><label for="captureSource">Fuente laboral explícita</label><select id="captureSource" name="sourceId" class="input-control"></select></div>
+<div data-capture-field="account"><label for="captureAccount">Cuenta de destino explícita</label><select id="captureAccount" name="accountId" class="input-control"></select></div>
+<div data-capture-field="times"><label for="captureStart">Hora de entrada</label><input id="captureStart" name="start" type="time" class="input-control"><label for="captureEnd">Hora de salida</label><input id="captureEnd" name="end" type="time" class="input-control"></div>
+<div data-capture-field="km"><label for="captureKmStart">KM inicial</label><input id="captureKmStart" name="kmStart" type="number" step=".01" min="0" class="input-control"><label for="captureKmEnd">KM final</label><input id="captureKmEnd" name="kmEnd" type="number" step=".01" min="0" class="input-control"></div>
+<div data-capture-field="money"><label for="captureAmount">Importe en MXN</label><input id="captureAmount" name="amount" type="number" step=".01" class="input-control"></div>
+<div data-capture-field="receive"><label><input type="checkbox" name="received"> Confirmo que el importe fue realmente recibido (no estimado ni pendiente).</label></div>
+<div data-capture-field="external"><label><input type="checkbox" name="external"> Confirmo que el depósito viene de una fuente externa, no de otra cuenta propia.</label></div>
+<button class="btn btn-outline" type="submit">Revisar antes de registrar</button></form>
+<section id="capturePreview" hidden aria-label="Vista previa de conciliación"><h3>Confirmar registro</h3><p id="captureDetails"></p><button id="captureConfirm" type="button" class="btn btn-primary">Confirmar registro</button></section></section>
+<section class="card"><h2>Capturas registradas</h2><ul id="captureHistory"></ul></section></main>
+<nav class="bottom-nav" aria-label="Navegación principal"></nav>
+<script type="module" src="./js/05_init.js"></script></body></html>

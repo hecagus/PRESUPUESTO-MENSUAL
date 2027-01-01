@@ -1,6 +1,6 @@
 {
-  "name": "La app del HecAgus",
-  "short_name": "HecAgus",
+  "name": "HecAgus OS",
+  "short_name": "HecAgus OS",
   "description": "Finanzas, hogar, trabajo y negocio configurables, offline-first y sincronizables.",
   "id": "/index.html",
   "start_url": "/index.html",
@@ -17,6 +17,7 @@
     {"src":"/hecagus-finance-512.png","sizes":"512x512","type":"image/png","purpose":"any"}
   ],
   "shortcuts": [
+    {"name":"Hoy","short_name":"Hoy","url":"/hoy.html"},
     {"name":"Actividad","short_name":"Actividad","url":"/admin.html"},
     {"name":"Hogar","short_name":"Hogar","url":"/home.html"},
     {"name":"Wallet","short_name":"Wallet","url":"/wallet.html"}

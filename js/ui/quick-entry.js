@@ -19,7 +19,7 @@ function setTheme(value){
   if(button){button.textContent=value==='dark'?'☀️':'🌙';button.setAttribute('aria-label',value==='dark'?'Activar tema claro':'Activar tema oscuro');button.title=value==='dark'?'Tema claro':'Tema oscuro';}
 }
 function openQuickEntry(type,onRecorded){
-  if(!['expense','income'].includes(type))return;
+  if(!['expense','income'].includes(type)||document.querySelector('.quick-entry-dialog[open]'))return;
   const accounts=getPersonalAccounts({activeOnly:true});
   if(!accounts.length){alert('No existe una cuenta personal activa. Abre Wallet para crear una.');return;}
   const dialog=el('dialog','quick-entry-dialog');
@@ -56,13 +56,14 @@ function openQuickEntry(type,onRecorded){
   actions.append(cancel,confirm);
   form.append(heading,help,amount.label,description.label,accountLabel,categoryLabel,error,actions);
   dialog.append(form);document.body.append(dialog);
-  const close=()=>{if(dialog.open)dialog.close();else dialog.remove();};
+  const close=()=>{if(dialog.open&&typeof dialog.close==='function')dialog.close();else dialog.remove();};
   dialog.addEventListener('close',()=>dialog.remove(),{once:true});
   cancel.addEventListener('click',close);
-  const opId=uuid();let saved=false;
+  const opId=uuid(),owner=localStorage.getItem('presupuesto_state_owner_v1');let saved=false;
   form.addEventListener('submit',event=>{
     event.preventDefault();
     if(saved)return;
+    if(localStorage.getItem('presupuesto_state_owner_v1')!==owner){error.textContent='Cambió la cuenta. Cierra y vuelve a abrir la captura.';return;}
     const number=Number(amount.input.value),desc=description.input.value.trim();
     if(!Number.isFinite(number)||number<=0||number>1e12||!desc){error.textContent='Indica un monto positivo y un concepto válido.';return;}
     confirm.disabled=true;error.textContent='';
@@ -87,7 +88,8 @@ export function initExperienceUI(onRecorded){
   const header=document.querySelector('.header');
   if(header){
     const toolbar=el('div','phase-b-header-tools');
-    const action=el('button','phase-b-header-action','+ Gasto');action.type='button';action.setAttribute('data-quick-action','expense');action.setAttribute('aria-label','Registrar gasto');action.title='Registrar gasto';
+    const kind=document.body.dataset.page==='ingresos'?'income':'expense',word=kind==='income'?'ingreso':'gasto';
+    const action=el('button','phase-b-header-action','+ '+word);action.type='button';action.setAttribute('data-quick-action',kind);action.setAttribute('aria-label','Registrar '+word);action.title='Registrar '+word;
     const theme=el('button','phase-b-theme-toggle');theme.type='button';theme.id='phaseBTheme';
     toolbar.append(action,theme);header.append(toolbar);
     theme.addEventListener('click',()=>setTheme(currentTheme()==='dark'?'light':'dark'));

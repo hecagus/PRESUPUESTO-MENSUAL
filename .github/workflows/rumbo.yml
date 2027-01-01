@@ -19,9 +19,11 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: node --test tests/rumbo.test.js
+      - run: npm ci
+      - run: bash scripts/build-ocr.sh
+      - run: node --test tests/rumbo*.test.js
         env:
           TZ: America/Mexico_City
-      - run: node --test tests/rumbo.test.js
+      - run: node --test tests/rumbo*.test.js
         env:
           TZ: UTC

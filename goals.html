@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"><meta name="theme-color" content="#2563eb"><title>Metas y hábitos · HecAgus OS</title>
+<script src="./js/pwa-bootstrap.js"></script><link rel="manifest" href="/manifest.webmanifest"><link rel="icon" href="/hecagus-finance-192.png" type="image/png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body data-page="goals">
+<header class="header"><h1>Metas y hábitos</h1></header>
+<main class="container">
+<section class="card"><h2>Mis metas</h2><p>Avanza a partir de tus propios registros confirmados. Las metas de dinero siguen en <a href="wallet.html">Cuentas</a>.</p><div id="rumboGoals"></div></section>
+<section class="card"><h2 id="goalFormHeading">Nueva meta o hábito</h2>
+<form id="goalForm">
+<label for="goalTitle">Nombre</label><input class="input-control" id="goalTitle" maxlength="100" required>
+<label for="goalKind">Fuente de registros</label><select class="input-control" id="goalKind"><option value="study">Estudio · agenda</option><option value="exercise">Ejercicio · agenda</option><option value="manual">Otro · confirmación manual</option></select>
+<label for="goalMetric">Medir por</label><select class="input-control" id="goalMetric"><option value="count">Sesiones / unidades</option><option value="minutes">Minutos</option></select>
+<label for="goalPeriod">Frecuencia</label><select class="input-control" id="goalPeriod"><option value="daily">Diario</option><option value="weekly" selected>Semanal</option><option value="monthly">Mensual</option><option value="total">Sin frecuencia (total)</option></select>
+<label for="goalTarget">Objetivo</label><input class="input-control" id="goalTarget" type="number" min="1" max="1000000" step="1" required>
+<button class="btn btn-primary" type="submit">Guardar meta</button><button class="btn btn-outline hidden" type="button" id="cancelGoalEdit">Cancelar edición</button>
+</form><p id="goalMessage" role="status" aria-live="polite"></p>
+</section>
+<section class="card"><details><summary>Bitácora técnica (offline)</summary><p>Últimos 100 eventos técnicos de metas; sin credenciales ni contenido personal.</p><ol id="goalTechnicalLog"></ol></details></section>
+<section id="syncCard" class="card hidden"><h2>Sincronización</h2><div id="syncPanel"></div></section>
+</main>
+<nav class="bottom-nav" aria-label="Navegación principal"></nav><script type="module" src="./js/05_init.js"></script>
+</body></html>

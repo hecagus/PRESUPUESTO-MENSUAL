@@ -1,3 +1,4 @@
+import {planOccurrence,transitionOccurrence,recordPilotDay} from './domain/rumbo-state.js';
 import { defaultPersonalAccount,normalizeSource,migrateFixedIncome,migrateWorkSources,migrateTurns,migrateMovements,migrateProfile,migrateAccounts,normalizeBusiness } from './27_legacy_migrations.js';
 import { personalCash, actualPaymentDate, debtPeriodId, accountLedgerBalance, fuelFundTotals, incomePeriodDate } from './domain/financial-rules.js';
 /* v2.7.1 - Motor financiero configurable. Cero DOM. */
@@ -15,7 +16,7 @@ const INITIAL_STATE={
   workSources:[],accounts:[],assets:[],turnos:[],movimientos:[],cargasCombustible:[],fondosCombustibleEmpresa:[],deudas:[],gastosFijosMensuales:[],ingresosFijos:[],
   business:{ingredients:[],products:[],sales:[]},wallet:{saldo:0,sobres:[]},
   parametros:{ultimoKM:0,costoPorKm:0,metaDiaria:0,metaBase:0,deficitTotal:0,moraVencida:0,kmInicialConfigurado:false,saldoInicialConfigurado:false},
-  categoriasPersonalizadas:{operativo:[],hogar:[]},activeActivity:null,turnoActivo:null
+  categoriasPersonalizadas:{operativo:[],hogar:[]},activeActivity:null,turnoActivo:null,rumbo:{items:[]}
 };
 
 let store=structuredClone(INITIAL_STATE);
@@ -42,6 +43,21 @@ export function saveData(){
   localStorage.setItem(STORAGE_KEY,JSON.stringify(store));
   lastFinancialSignature=signature;
 }
+
+// Guard the same canonical snapshot against stale tabs; never write another
+// account's data nor a stale financial ledger while recording a personal activity.
+export function updateRumboItems(operation,{expectedOwner=null,ownerKey='presupuesto_state_owner_v1',eventAt=Date.now()}={}){
+  if(localStorage.getItem(ownerKey)!==expectedOwner)throw new Error('RUMBO_CUENTA_CAMBIO');
+  const raw=localStorage.getItem(STORAGE_KEY);
+  if(raw!==JSON.stringify(store))throw new Error('RUMBO_ESTADO_CAMBIO');
+  const previous=store.rumbo;
+  const items=operation(store);
+  store.rumbo={...previous,items,pilotDays:recordPilotDay(previous,eventAt)};
+  try{saveData();}catch(e){store.rumbo=previous;throw e;}
+  return items;
+}
+export function programarRumbo(config,owner,startedAt=null){return updateRumboItems(s=>{const items=planOccurrence(s,config);return startedAt===null?items:transitionOccurrence({rumbo:{items}},config.id,'start',startedAt);},{expectedOwner:owner,eventAt:startedAt??Date.now()});}
+export function actuarRumbo(id,action,now,until,expected,owner){return updateRumboItems(s=>transitionOccurrence(s,id,action,now,until,expected),{expectedOwner:owner,eventAt:now});}
 
 const requireText=(value,code='DESCRIPCION_INVALIDA')=>{const text=String(value??'').trim();if(!text)throw new Error(code);return text;};
 const requirePositive=(value,code='MONTO_INVALIDO')=>{const n=safeFloat(value);if(!(n>0))throw new Error(code);return n;};
